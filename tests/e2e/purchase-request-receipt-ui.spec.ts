@@ -55,6 +55,8 @@ test("partial requests remain in the receipt queue and move through document and
   await page.goto(`/purchase-requests?preset=awaiting_receipt&query=${query}`);
   await expect(page.getByRole("row").filter({ hasText: request.prNumber })).toContainText(partialStatus);
   await page.goto(`/purchase-requests?status=ORDERED&query=${query}`);
+  await expect(page.getByRole("row").filter({ hasText: request.prNumber })).toHaveCount(0);
+  await page.goto(`/purchase-requests?status=PARTIALLY_RECEIVED&query=${query}`);
   await expect(page.getByRole("row").filter({ hasText: request.prNumber })).toContainText(partialStatus);
   await page.goto(`/purchase-requests?status=AWAITING_RECEIPT_REFERENCES&query=${query}`);
   await expect(page.getByRole("row").filter({ hasText: request.prNumber })).toHaveCount(0);
@@ -63,6 +65,8 @@ test("partial requests remain in the receipt queue and move through document and
     receiptNumber: "FILTER-LAST-ROUND",
   }), 200);
   await page.goto(`/purchase-requests?preset=awaiting_receipt&query=${query}`);
+  await expect(page.getByRole("row").filter({ hasText: request.prNumber })).toHaveCount(0);
+  await page.goto(`/purchase-requests?status=PARTIALLY_RECEIVED&query=${query}`);
   await expect(page.getByRole("row").filter({ hasText: request.prNumber })).toHaveCount(0);
   await page.goto(`/purchase-requests?status=AWAITING_RECEIPT_REFERENCES&query=${query}`);
   await expect(page.getByRole("row").filter({ hasText: request.prNumber })).toContainText(/รอบันทึกเลขเอกสาร|awaiting document numbers/i);
