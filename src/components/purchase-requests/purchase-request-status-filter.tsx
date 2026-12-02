@@ -31,6 +31,7 @@ export function PurchaseRequestStatusFilter({
   );
 
   function statusLabel(status: PurchaseRequestListStatusFilter) {
+    if (status === "PARTIALLY_RECEIVED") return dictionary.purchaseRequests.partialReceiptFilter;
     return status === "AWAITING_RECEIPT_REFERENCES"
       ? dictionary.approval.awaitingReceiptReferences
       : dictionary.statuses[status];

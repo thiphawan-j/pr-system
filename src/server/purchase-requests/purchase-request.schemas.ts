@@ -3,6 +3,7 @@ import { z } from "zod";
 import { departments, purchaseRequestListPageSize } from "@/lib/constants";
 import {
   priorities,
+  filterablePurchaseRequestStatuses,
   purchaseRequestListStatusFilters,
   purchaseRequestQuickFilters,
 } from "@/lib/types";
@@ -108,7 +109,7 @@ export const purchaseRequestFiltersSchema = z.object({
   status: z.preprocess(
     (value) => (value === "SUBMITTED" ? "ALL" : value),
     z
-      .enum(["ALL", ...purchaseRequestListStatusFilters] as const)
+      .enum(["ALL", ...filterablePurchaseRequestStatuses, "AWAITING_RECEIPT_REFERENCES"] as const)
       .optional()
       .default("ALL"),
   ),

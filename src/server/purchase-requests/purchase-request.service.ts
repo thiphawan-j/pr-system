@@ -296,6 +296,7 @@ function buildVisibleWhere(session: SessionUser): Prisma.PurchaseRequestWhereInp
 function buildFilterWhere(
   session: SessionUser,
   filters: PurchaseRequestFilters,
+  paginatedList = false,
 ): Prisma.PurchaseRequestWhereInput {
   const andConditions: Prisma.PurchaseRequestWhereInput[] = [buildVisibleWhere(session)];
 
@@ -333,10 +334,20 @@ function buildFilterWhere(
         };
       }
 
+      if (status === "PARTIALLY_RECEIVED") {
+        invariant(paginatedList, "สถานะรับบางส่วนใช้ได้เฉพาะรายการ PR", 400);
+        return {
+          status: PurchaseRequestStatus.ORDERED,
+          receivedAt: null,
+          receipts: { some: { action: "RECEIVED" } },
+        };
+      }
+
       if (status === "ORDERED") {
         return {
           status: PurchaseRequestStatus.ORDERED,
           receivedAt: null,
+          ...(paginatedList ? { receipts: { none: { action: "RECEIVED" as const } } } : {}),
         };
       }
 
@@ -984,7 +995,7 @@ export async function listPurchaseRequestsPage(
   },
 ) {
   const db = getDb();
-  const where = buildFilterWhere(session, filters);
+  const where = buildFilterWhere(session, filters, true);
   const orderBy = buildSortOrder(filters.sort);
   const limit = pagination.limit;
   const totalCount = await db.purchaseRequest.count({ where });
@@ -993,7 +1004,10 @@ export async function listPurchaseRequestsPage(
 
   const requests = await db.purchaseRequest.findMany({
     where,
-    select: purchaseRequestListSelect,
+    select: {
+      ...purchaseRequestListSelect,
+      _count: { select: { items: true, receipts: { where: { action: "RECEIVED" } } } },
+    },
     orderBy,
     skip: (page - 1) * limit,
     take: limit,
