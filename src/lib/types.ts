@@ -48,7 +48,9 @@ export type FilterablePurchaseRequestStatus =
   (typeof filterablePurchaseRequestStatuses)[number];
 
 export const purchaseRequestListStatusFilters = [
-  ...filterablePurchaseRequestStatuses,
+  ...filterablePurchaseRequestStatuses.flatMap((status) =>
+    status === "ORDERED" ? [status, "PARTIALLY_RECEIVED" as const] : [status],
+  ),
   "AWAITING_RECEIPT_REFERENCES",
 ] as const;
 export type PurchaseRequestListStatusFilter =
