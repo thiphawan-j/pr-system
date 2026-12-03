@@ -95,7 +95,7 @@ export function LoginForm({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-5" onSubmit={form.handleSubmit(onSubmit)}>
+        <form method="post" action="/api/auth/login" className="space-y-5" onSubmit={form.handleSubmit(onSubmit)}>
           <div className="space-y-2">
             <Label htmlFor="identifier">{dictionary.auth.loginId}</Label>
             <div className="relative">
