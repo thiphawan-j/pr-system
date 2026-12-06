@@ -384,10 +384,13 @@ export default async function PurchaseRequestDetailPage({
                 <p className="text-sm text-muted-foreground">{locale === "th"
                   ? `ยังมี ${request.orderableItemCount} รายการที่ไม่ได้เปิด PO รับของครบเฉพาะ PO ที่ออกแล้วจะยังไม่ปิด PR นี้`
                   : `${request.orderableItemCount} items still await a PO. Receiving the issued orders does not complete this PR.`}</p>
-                {isPurchasing ? <div className="flex flex-wrap gap-2">
+                {isPurchasing && !procurementMoved ? <div className="flex flex-wrap gap-2">
                   <Button asChild><Link id="convert-remaining-pr-to-po" href={`/purchase-requests/${request.id}/purchase-orders/new`}>{locale === "th" ? "เปิด PO สำหรับรายการที่เหลือ" : "Order remaining items"}</Link></Button>
                   <Button asChild variant="outline"><Link href={`/purchase-orders/new?requestId=${request.id}`}>{locale === "th" ? "รวมกับ PR ใบอื่น" : "Combine with other PRs"}</Link></Button>
                 </div> : null}
+                {isPurchasing && procurementMoved && receivingLink ? (
+                  <Button asChild><a href={receivingLink}>{locale === "th" ? "เปิด PO สำหรับรายการที่เหลือในระบบ PO" : "Order remaining items in PO"}</a></Button>
+                ) : null}
               </CardContent>
             </Card>
           ) : null}
@@ -533,7 +536,14 @@ export default async function PurchaseRequestDetailPage({
           ) : null}
 
           {canApprove ? <ApprovalActionPanel requestId={request.id} /> : null}
-          {canProgress ? <PurchasingProgressPanel requestId={request.id} status={request.status} allowExternalOrder={request.purchaseOrders.length === 0} /> : null}
+          {canProgress ? (
+            <PurchasingProgressPanel
+              requestId={request.id}
+              status={request.status}
+              poWorkspaceHref={procurementMoved ? receivingLink : undefined}
+              allowExternalOrder={!procurementMoved && request.purchaseOrders.length === 0}
+            />
+          ) : null}
           {showReceivingHandoff ? (
             <Alert data-testid="po-receiving-handoff">
               <Package className="size-4" />
