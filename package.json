@@ -6,6 +6,7 @@
     "dev": "node scripts/with-env.mjs dev -- next dev",
     "dev:uat": "node scripts/with-env.mjs uat -- next dev",
     "build": "prisma generate && next build",
+    "postbuild": "node scripts/verify-standalone-po-fonts.mjs",
     "build:dev": "node scripts/with-env.mjs dev -- npm run build",
     "build:uat": "node scripts/with-env.mjs uat -- npm run build",
     "build:prod": "node scripts/with-env.mjs prod -- npm run build",
