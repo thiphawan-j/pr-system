@@ -539,17 +539,17 @@ export default async function PurchaseRequestDetailPage({
               <Package className="size-4" />
               <AlertTitle>{locale === "th" ? "บันทึกรับของในระบบ PO" : "Record receiving in PO"}</AlertTitle>
               <AlertDescription>
-                {locale === "th"
-                  ? "หน้า PR ยังดูสถานะและประวัติได้ ฝ่ายจัดซื้อบันทึกรับของและเอกสารของใบนี้ในระบบ PO"
-                  : "Status and history stay available here. Purchasing records receipts and documents for this request in PO."}
-              </AlertDescription>
-              {receivingLink ? (
-                <AlertAction>
-                  <Button asChild variant="outline" size="sm">
+                <p>
+                  {locale === "th"
+                    ? "หน้า PR ยังดูสถานะและประวัติได้ ฝ่ายจัดซื้อบันทึกรับของและเอกสารของใบนี้ในระบบ PO"
+                    : "Status and history stay available here. Purchasing records receipts and documents for this request in PO."}
+                </p>
+                {receivingLink ? (
+                  <Button asChild variant="outline" size="sm" className="mt-1 w-fit max-w-full whitespace-normal">
                     <a href={receivingLink}>{locale === "th" ? "เปิดใบนี้ในระบบ PO" : "Open this request in PO"}</a>
                   </Button>
-                </AlertAction>
-              ) : null}
+                ) : null}
+              </AlertDescription>
             </Alert>
           ) : null}
           {!procurementMoved && canConfirmReceipt ? (
