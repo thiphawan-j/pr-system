@@ -651,8 +651,18 @@ export default async function PurchaseRequestDetailPage({
             </CardContent>
           </Card>
           <PurchaseRequestCommentPanel requestId={request.id} />
-          {cancellationMode ? (
+          {cancellationMode && (!procurementMoved || cancellationMode === "DELETE_DRAFT" ||
+            (request.status !== "ORDERED" && request.purchaseOrders.length === 0)) ? (
             <PurchaseRequestCancellationPanel requestId={request.id} mode={cancellationMode} requestedReason={latestCancellationRequest?.comment} />
+          ) : cancellationMode ? (
+            <Alert>
+              <CircleAlert className="size-4" />
+              <AlertTitle>{locale === "th" ? "ตรวจสอบการยกเลิกกับฝ่ายจัดซื้อ" : "Check cancellation with Purchasing"}</AlertTitle>
+              <AlertDescription>
+                {locale === "th" ? "ไม่สามารถยกเลิกรายการจัดซื้อจากหน้า PR ได้ การยกเลิกใบสั่งซื้อทำในระบบ PO" : "Purchasing records cannot be cancelled from this page. Cancel purchase orders in PO."}
+                {receivingLink ? <a className="mt-1 w-fit underline" href={receivingLink}>{locale === "th" ? "เปิดใบนี้ในระบบ PO" : "Open this request in PO"}</a> : null}
+              </AlertDescription>
+            </Alert>
           ) : null}
         </aside>
       </section>
