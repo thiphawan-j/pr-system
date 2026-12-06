@@ -17,6 +17,8 @@ type PurchasingProgressPanelProps = {
   requestId: string;
   status: PurchaseRequestStatus;
   allowExternalOrder?: boolean;
+  /** undefined keeps legacy; null means the PO destination is not configured. */
+  poWorkspaceHref?: string | null;
 };
 
 type PurchasingAction = "ORDERED" | "REQUEST_REVISION" | "REQUEST_CLARIFICATION";
@@ -25,6 +27,7 @@ export function PurchasingProgressPanel({
   requestId,
   status,
   allowExternalOrder = true,
+  poWorkspaceHref,
 }: PurchasingProgressPanelProps) {
   const router = useRouter();
   const [comment, setComment] = useState("");
@@ -121,6 +124,17 @@ export function PurchasingProgressPanel({
           </div>
         </div>
         <div className="grid gap-2">
+          {poWorkspaceHref ? (
+            <Button asChild className="rounded-xl">
+              <a id="convert-pr-to-po" href={poWorkspaceHref}>
+                {locale === "th" ? "เปิดใบนี้ในระบบ PO" : "Open this request in PO"}
+              </a>
+            </Button>
+          ) : poWorkspaceHref === null ? (
+            <p className="text-sm text-muted-foreground">
+              {locale === "th" ? "ออกใบสั่งซื้อในระบบ PO กรุณาติดต่อผู้ดูแลหากยังไม่มีลิงก์เข้าระบบ" : "Create purchase orders in PO. Contact an administrator if you do not have the PO link."}
+            </p>
+          ) : (
           <Button asChild className="rounded-xl">
             <Link
               id="convert-pr-to-po"
@@ -132,7 +146,8 @@ export function PurchasingProgressPanel({
               {dictionary.purchaseOrders.convert}
             </Link>
           </Button>
-          {allowExternalOrder ? <>
+          )}
+          {poWorkspaceHref === undefined && allowExternalOrder ? <>
           <p className="text-xs text-muted-foreground">{dictionary.purchaseOrders.externalPoHint}</p>
           <Button
             type="button"
