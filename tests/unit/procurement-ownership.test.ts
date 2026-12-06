@@ -46,7 +46,7 @@ test("every legacy procurement mutation fails before touching data at cutover", 
     await blocked(() => pr.recordPurchaseRequestReceipt("id", {} as never, {} as never));
     await blocked(() => pr.updatePurchaseRequestReceiptReferences("id", "receipt", {} as never, {}));
     await blocked(() => pr.updateReceiptReferences("id", {} as never, {}));
-    await blocked(() => pr.updatePurchaseRequestCancellation("id", {} as never, {} as never));
+    // PR-only cancellation now checks for PO links under the PR row lock; the paired DB suite covers it.
     for (const action of ["ORDERED", "RECEIVED"] as const) {
       await blocked(() => pr.progressPurchaseRequest("id", {} as never, { action }));
     }
