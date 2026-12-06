@@ -59,7 +59,7 @@ import {
 } from "@/server/auth/authorization";
 import { requireSession } from "@/server/auth/session";
 import { getCurrentDictionary, getCurrentLocale } from "@/server/i18n";
-import { poOwnsProcurement, poReceivingUrl } from "@/server/purchase-orders/procurement-ownership";
+import { poManagementUrl, poOwnsProcurement, poReceivingUrl } from "@/server/purchase-orders/procurement-ownership";
 import { getPurchaseRequestById } from "@/server/purchase-requests/purchase-request.service";
 
 export default async function PurchaseRequestDetailPage({
@@ -407,17 +407,22 @@ export default async function PurchaseRequestDetailPage({
             <Card className="border-border/70">
               <CardHeader><CardTitle role="heading" aria-level={2}>{dictionary.purchaseOrders.linkedTitle}</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                {request.purchaseOrders.map((order) => (
-                  <div key={order.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border/70 p-4">
-                    <div className="min-w-0 space-y-1">
-                      {order.canView === false ? <p className="font-semibold">{order.poNumber}</p> : <Link href={`/purchase-orders/${order.id}`} className="font-semibold text-primary underline underline-offset-4">{order.poNumber}</Link>}
-                      <p className="text-sm text-muted-foreground">{order.supplierName} · {formatDate(order.issuedAt, locale)}</p>
-                      {order.status === "CANCELLED" ? <p className="text-sm text-destructive">{locale === "th" ? "ยกเลิก PO แล้ว" : "PO cancelled"}</p> : null}
-                      {order.canView === false ? <p className="text-xs text-muted-foreground">{locale === "th" ? "แสดงยอดเฉพาะรายการใน PR นี้ การเปิด PO รวมต้องมีสิทธิ์ดู PR ต้นทางทุกใบ" : "Amount shown covers this PR only. Viewing the combined PO requires access to every source PR."}</p> : null}
+                {request.purchaseOrders.map((order) => {
+                  const managementUrl = isPurchasing && order.canView !== false ? poManagementUrl(order.id) : null;
+                  return (
+                    <div key={order.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border/70 p-4">
+                      <div className="min-w-0 space-y-1">
+                        {order.canView === false ? <p className="font-semibold">{order.poNumber}</p> : managementUrl ? (
+                          <a href={managementUrl} className="font-semibold text-primary underline underline-offset-4">{order.poNumber}</a>
+                        ) : <Link href={`/purchase-orders/${order.id}`} className="font-semibold text-primary underline underline-offset-4">{order.poNumber}</Link>}
+                        <p className="text-sm text-muted-foreground">{order.supplierName} · {formatDate(order.issuedAt, locale)}</p>
+                        {order.status === "CANCELLED" ? <p className="text-sm text-destructive">{locale === "th" ? "ยกเลิก PO แล้ว" : "PO cancelled"}</p> : null}
+                        {order.canView === false ? <p className="text-xs text-muted-foreground">{locale === "th" ? "แสดงยอดเฉพาะรายการใน PR นี้ การเปิด PO รวมต้องมีสิทธิ์ดู PR ต้นทางทุกใบ" : "Amount shown covers this PR only. Viewing the combined PO requires access to every source PR."}</p> : null}
+                      </div>
+                      <p className="font-medium tabular-nums">{formatCurrency(order.totalAmount, locale)}</p>
                     </div>
-                    <p className="font-medium tabular-nums">{formatCurrency(order.totalAmount, locale)}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </CardContent>
             </Card>
           ) : null}

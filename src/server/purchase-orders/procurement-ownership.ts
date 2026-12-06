@@ -4,17 +4,25 @@ export function poOwnsProcurement() {
   return process.env.PO_WORKSPACE_ENABLED?.trim().toLowerCase() === "true";
 }
 
-/** Only the deployment's configured PO origin may receive the source PR link. */
-export function poReceivingUrl(requestId: string, configuredOrigin = process.env.PO_APP_URL): string | null {
-  if (!poOwnsProcurement() || !configuredOrigin || !/^[A-Za-z0-9_-]+$/.test(requestId)) return null;
+/** Cross-app links use only a trusted deployment origin and a typed internal path. */
+function poWorkspaceUrl(resource: "purchase-requests" | "purchase-orders", id: string, configuredOrigin?: string): string | null {
+  if (!poOwnsProcurement() || !configuredOrigin || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
   try {
     const origin = new URL(configuredOrigin);
     if (!["http:", "https:"].includes(origin.protocol) || origin.username || origin.password ||
       origin.pathname !== "/" || origin.search || origin.hash) return null;
-    return new URL(`/purchase-requests/${requestId}`, origin.origin).href;
+    return new URL(`/${resource}/${id}`, origin.origin).href;
   } catch {
     return null;
   }
+}
+
+export function poReceivingUrl(requestId: string, configuredOrigin = process.env.PO_APP_URL): string | null {
+  return poWorkspaceUrl("purchase-requests", requestId, configuredOrigin);
+}
+
+export function poManagementUrl(orderId: string, configuredOrigin = process.env.PO_APP_URL): string | null {
+  return poWorkspaceUrl("purchase-orders", orderId, configuredOrigin);
 }
 
 /** Opt-in deployment boundary. Restart every legacy PR instance at cutover. */

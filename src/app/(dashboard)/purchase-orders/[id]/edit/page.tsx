@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { PurchaseOrderEditForm } from "@/components/purchase-orders/purchase-order-edit-form";
 import { requireSession } from "@/server/auth/session";
 import { getCurrentDictionary } from "@/server/i18n";
+import { poOwnsProcurement } from "@/server/purchase-orders/procurement-ownership";
 import { listPurchaseOrderRecipients } from "@/server/purchase-orders/purchase-order-recipient";
 import { getPurchaseOrderById } from "@/server/purchase-orders/purchase-order.service";
 import { isAppError } from "@/server/shared/errors";
@@ -15,7 +16,7 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
     if (isAppError(error) && (error.statusCode === 403 || error.statusCode === 404)) notFound();
     throw error;
   });
-  if (!order.canEdit) redirect(`/purchase-orders/${order.id}`);
+  if (poOwnsProcurement() || !order.canEdit) redirect(`/purchase-orders/${order.id}`);
   const [suppliers, recipients] = await Promise.all([listActiveSuppliers(session), listPurchaseOrderRecipients(session)]);
   return (
     <div className="space-y-6">

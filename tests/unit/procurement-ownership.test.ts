@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertLegacyProcurementWriter, poOwnsProcurement, poReceivingUrl } from "../../src/server/purchase-orders/procurement-ownership";
+import { assertLegacyProcurementWriter, poManagementUrl, poOwnsProcurement, poReceivingUrl } from "../../src/server/purchase-orders/procurement-ownership";
 import { toErrorResponse } from "../../src/server/shared/errors";
 
 test("cutover is opt-in and returns a stable conflict without a database", async () => {
@@ -70,6 +70,26 @@ test("PO receiving link uses the same cutover flag as the write guard", () => {
       assert.equal(poReceivingUrl("pr-2026", origin), null);
     }
     assert.equal(poReceivingUrl("..", "https://po.example.test"), null);
+  } finally {
+    if (original === undefined) delete process.env.PO_WORKSPACE_ENABLED;
+    else process.env.PO_WORKSPACE_ENABLED = original;
+  }
+});
+
+test("PO management links preserve the exact order ID and require enabled cutover", () => {
+  const original = process.env.PO_WORKSPACE_ENABLED;
+  try {
+    process.env.PO_WORKSPACE_ENABLED = "false";
+    assert.equal(poManagementUrl("order-1", "https://po.example.test"), null);
+    process.env.PO_WORKSPACE_ENABLED = "true";
+    assert.equal(poManagementUrl("order-1", "https://po.example.test"), "https://po.example.test/purchase-orders/order-1");
+    assert.equal(poManagementUrl("order_2", "http://127.0.0.1:3001"), "http://127.0.0.1:3001/purchase-orders/order_2");
+    for (const origin of ["", "/other", "ftp://po.example.test", "https://user@po.example.test", "https://po.example.test/path", "https://po.example.test?x=1", "https://po.example.test/#section"]) {
+      assert.equal(poManagementUrl("order-1", origin), null);
+    }
+    for (const id of ["", "..", "orders/other", "a?x=1", "a#section"]) {
+      assert.equal(poManagementUrl(id, "https://po.example.test"), null);
+    }
   } finally {
     if (original === undefined) delete process.env.PO_WORKSPACE_ENABLED;
     else process.env.PO_WORKSPACE_ENABLED = original;

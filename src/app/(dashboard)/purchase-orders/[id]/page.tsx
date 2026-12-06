@@ -18,6 +18,7 @@ import { requireSession } from "@/server/auth/session";
 import { isPurchasing } from "@/server/auth/authorization";
 import { getCurrentDictionary, getCurrentLocale } from "@/server/i18n";
 import { buildPurchaseOrderDocument } from "@/server/purchase-orders/purchase-order-document";
+import { poManagementUrl, poOwnsProcurement } from "@/server/purchase-orders/procurement-ownership";
 import { getPurchaseOrderById } from "@/server/purchase-orders/purchase-order.service";
 import { isAppError } from "@/server/shared/errors";
 
@@ -32,6 +33,9 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
     if (isAppError(error) && (error.statusCode === 403 || error.statusCode === 404)) notFound();
     throw error;
   });
+  const procurementMoved = poOwnsProcurement();
+  const canUseManagement = isPurchasing(session) || order.canReview || order.canWithdraw;
+  const managementUrl = canUseManagement ? poManagementUrl(order.id) : null;
   const document = await buildPurchaseOrderDocument(order, locale);
   const labels = dictionary.purchaseOrders;
   const sources = order.purchaseRequests?.length ? order.purchaseRequests : [order.purchaseRequest];
@@ -47,16 +51,33 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
           <Link href={`/purchase-requests/${order.purchaseRequest.id}`}><ArrowLeft />{labels.backToRequest}</Link>
         </Button>
         <div className="flex flex-wrap gap-2">
-          {sources.length === 1 && !cancelled && order.purchaseRequest.canCloseOrder ? (
+          {!procurementMoved && sources.length === 1 && !cancelled && order.purchaseRequest.canCloseOrder ? (
             <CloseOrderButton requestId={order.purchaseRequest.id} expectedVersion={order.purchaseRequest.receiptVersion} prNumber={order.purchaseRequest.prNumber} />
           ) : null}
-          {order.canEdit ? <Button asChild variant="outline" className="rounded-xl"><Link id="edit-purchase-order" href={`/purchase-orders/${order.id}/edit`}>{dictionary.poChanges.edit}</Link></Button> : null}
-          {order.canCancel ? <CancelPurchaseOrderButton key={order.version} orderId={order.id} expectedVersion={order.version} poNumber={order.poNumber} /> : null}
-          {isPurchasing(session) && !cancelled && !cancellationPending ? <SharePurchaseOrderButton orderId={order.id} poNumber={order.poNumber} supplierName={order.supplierName} /> : null}
+          {!procurementMoved && order.canEdit ? <Button asChild variant="outline" className="rounded-xl"><Link id="edit-purchase-order" href={`/purchase-orders/${order.id}/edit`}>{dictionary.poChanges.edit}</Link></Button> : null}
+          {!procurementMoved && order.canCancel ? <CancelPurchaseOrderButton key={order.version} orderId={order.id} expectedVersion={order.version} poNumber={order.poNumber} /> : null}
+          {!procurementMoved && isPurchasing(session) && !cancelled && !cancellationPending ? <SharePurchaseOrderButton orderId={order.id} poNumber={order.poNumber} supplierName={order.supplierName} /> : null}
           <DownloadButton id="download-purchase-order-pdf" href={`/api/purchase-orders/${order.id}/pdf`} filename={`${order.poNumber}.pdf`} className="rounded-xl"><Download />{labels.downloadPdf}</DownloadButton>
           <PrintPurchaseOrderButton />
         </div>
       </div>
+      {procurementMoved ? (
+        <Alert id="po-management-handoff" className="purchase-order-actions">
+          <CircleAlert className="size-4" />
+          <AlertTitle>{locale === "th" ? "ใบสั่งซื้อนี้ดูได้อย่างเดียวใน PR" : "This purchase order is read-only in PR"}</AlertTitle>
+          {canUseManagement ? (
+            <AlertDescription>
+              {managementUrl ? (
+                <Button asChild className="mt-2 w-full rounded-xl sm:w-auto">
+                  <a id="open-po-management" href={managementUrl}>{locale === "th" ? "จัดการใบนี้ในระบบ PO" : "Manage this order in PO"}</a>
+                </Button>
+              ) : (
+                locale === "th" ? "ยังไม่มีลิงก์ไปยังระบบ PO กรุณาติดต่อผู้ดูแลระบบ" : "The PO link is not configured. Contact your administrator."
+              )}
+            </AlertDescription>
+          ) : null}
+        </Alert>
+      ) : null}
       <section className="purchase-order-actions space-y-4 rounded-2xl border border-border/70 bg-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div><h1 className="text-2xl font-semibold">{labels.documentTitle}</h1><p className="mt-1 text-muted-foreground">{order.poNumber}</p></div>
@@ -91,7 +112,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
       <PurchaseOrderDocumentPreview document={document} />
       <div className="purchase-order-actions space-y-6">
         <PurchaseOrderChangeHistory changes={order.changes} pendingChangeId={order.pendingChangeId} />
-        <PurchaseOrderChangeReview key={order.version} order={order} />
+        {!procurementMoved ? <PurchaseOrderChangeReview key={order.version} order={order} /> : null}
       </div>
     </div>
   );
