@@ -1,6 +1,6 @@
 import { resolveConfirmedProductLinks } from "@/server/products/product.service";
 import { workQueueFilters, workQueuePage, WORK_QUEUE_PAGE_SIZE, type WorkQueueSearchParams } from "./work-queue";
-import { assertLegacyProcurementWriter } from "@/server/purchase-orders/procurement-ownership";
+import { assertLegacyProcurementWriter, poOwnsProcurement } from "@/server/purchase-orders/procurement-ownership";
 import "server-only";
 
 import {
@@ -1408,12 +1408,21 @@ function getCancellationDecisionStepLabel(session: SessionUser) {
   return "ฝ่ายจัดซื้อ";
 }
 
+/** Caller holds the same PR row lock used by PO issuance. */
+async function assertNoPurchaseOrderForPrCancellation(transaction: Prisma.TransactionClient, id: string) {
+  const linkedOrder = await transaction.purchaseOrder.findFirst({
+    where: { OR: [{ purchaseRequestId: id }, { purchaseRequests: { some: { id } } }] },
+    select: { id: true },
+  });
+  if (linkedOrder) assertLegacyProcurementWriter();
+}
+
 export async function updatePurchaseRequestCancellation(
   id: string,
   session: SessionUser,
   input: PurchaseRequestCancellationInput,
 ) {
-  assertLegacyProcurementWriter();
+  const cutover = poOwnsProcurement();
   const db = getDb();
   const request = await db.purchaseRequest.findUnique({
     where: { id },
@@ -1465,6 +1474,10 @@ export async function updatePurchaseRequestCancellation(
     invariant(purchasingUserId, "ไม่พบผู้รับผิดชอบฝ่ายจัดซื้อ", 400);
 
     await db.$transaction(async (transaction) => {
+      if (cutover) {
+        await transaction.$queryRaw(Prisma.sql`SELECT "id" FROM "PurchaseRequest" WHERE "id" = ${id} FOR UPDATE`);
+        await assertNoPurchaseOrderForPrCancellation(transaction, id);
+      }
       const updated = await transaction.purchaseRequest.updateMany({
         where: {
           id,
@@ -1530,6 +1543,10 @@ export async function updatePurchaseRequestCancellation(
     const isConfirmed = input.action === "CONFIRM";
 
     await db.$transaction(async (transaction) => {
+      if (cutover) {
+        await transaction.$queryRaw(Prisma.sql`SELECT "id" FROM "PurchaseRequest" WHERE "id" = ${id} FOR UPDATE`);
+        await assertNoPurchaseOrderForPrCancellation(transaction, id);
+      }
       const updated = await transaction.purchaseRequest.updateMany({
         where: {
           id,
@@ -1602,6 +1619,7 @@ export async function updatePurchaseRequestCancellation(
     (request.status === PurchaseRequestStatus.DRAFT && Boolean(request.submittedAt));
 
   if (isOrderedCancellation) {
+    assertLegacyProcurementWriter();
     invariant(
       canHandlePurchaseRequestCancellation(session),
       "เฉพาะฝ่ายจัดซื้อ ผู้ดูแลระบบ หรือฝ่ายบริหาร/จัดการเท่านั้นที่ยกเลิก PR ที่เปิด PO แล้วได้",
@@ -1629,6 +1647,7 @@ export async function updatePurchaseRequestCancellation(
 
   await db.$transaction(async (transaction) => {
     await transaction.$queryRaw(Prisma.sql`SELECT "id" FROM "PurchaseRequest" WHERE "id" = ${id} FOR UPDATE`);
+    if (cutover) await assertNoPurchaseOrderForPrCancellation(transaction, id);
     if (isOrderedCancellation) {
       const sharedOrder = await transaction.purchaseOrder.findFirst({
         where: { status: "ISSUED", AND: [

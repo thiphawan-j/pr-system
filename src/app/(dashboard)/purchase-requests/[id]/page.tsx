@@ -59,6 +59,7 @@ import {
 } from "@/server/auth/authorization";
 import { requireSession } from "@/server/auth/session";
 import { getCurrentDictionary, getCurrentLocale } from "@/server/i18n";
+import { poOwnsProcurement, poReceivingUrl } from "@/server/purchase-orders/procurement-ownership";
 import { getPurchaseRequestById } from "@/server/purchase-requests/purchase-request.service";
 
 export default async function PurchaseRequestDetailPage({
@@ -131,6 +132,9 @@ export default async function PurchaseRequestDetailPage({
     (session.role === "PURCHASING" || session.role === "ADMIN");
   const canConfirmReceipt = request.status === "ORDERED" && !request.hasPendingPurchaseOrderChange && request.receivingItems.length > 0;
   const isPurchasing = session.role === "PURCHASING" || session.role === "ADMIN";
+  const procurementMoved = poOwnsProcurement();
+  const receivingLink = isPurchasing ? poReceivingUrl(request.id) : null;
+  const showReceivingHandoff = procurementMoved && (request.status === "ORDERED" || request.status === "COMPLETED");
   const canCloseOutstanding =
     isPurchasing && request.receivingItems.some((item) => item.receivedQuantity > 0);
   const canEditReceiptReferences =
@@ -190,7 +194,7 @@ export default async function PurchaseRequestDetailPage({
           </div>
           <div className="grid gap-2 sm:flex sm:flex-wrap sm:justify-end *:w-full sm:*:w-auto">
             <SharePurchaseRequestButton requestId={request.id} prNumber={request.prNumber} reason={request.reason} />
-            {request.canCloseOrder ? (
+            {!procurementMoved && request.canCloseOrder ? (
               <CloseOrderButton
                 requestId={request.id}
                 expectedVersion={request.receiptVersion}
@@ -324,7 +328,7 @@ export default async function PurchaseRequestDetailPage({
         </Alert>
       ) : null}
 
-      {isAwaitingReceiptReferences && canEditReceiptReferences ? (
+      {!procurementMoved && isAwaitingReceiptReferences && canEditReceiptReferences ? (
         <Alert className="border-amber-500/25 bg-amber-500/10 text-amber-950 dark:text-amber-100">
           <CircleAlert className="size-4" />
           <AlertTitle>{hasClosedRemainder ? dictionary.receiptWorkflow.settledWithClosureTitle : dictionary.approval.receiptReferencesPendingTitle}</AlertTitle>
@@ -380,10 +384,13 @@ export default async function PurchaseRequestDetailPage({
                 <p className="text-sm text-muted-foreground">{locale === "th"
                   ? `ยังมี ${request.orderableItemCount} รายการที่ไม่ได้เปิด PO รับของครบเฉพาะ PO ที่ออกแล้วจะยังไม่ปิด PR นี้`
                   : `${request.orderableItemCount} items still await a PO. Receiving the issued orders does not complete this PR.`}</p>
-                {isPurchasing ? <div className="flex flex-wrap gap-2">
+                {isPurchasing && !procurementMoved ? <div className="flex flex-wrap gap-2">
                   <Button asChild><Link id="convert-remaining-pr-to-po" href={`/purchase-requests/${request.id}/purchase-orders/new`}>{locale === "th" ? "เปิด PO สำหรับรายการที่เหลือ" : "Order remaining items"}</Link></Button>
                   <Button asChild variant="outline"><Link href={`/purchase-orders/new?requestId=${request.id}`}>{locale === "th" ? "รวมกับ PR ใบอื่น" : "Combine with other PRs"}</Link></Button>
                 </div> : null}
+                {isPurchasing && procurementMoved && receivingLink ? (
+                  <Button asChild><a href={receivingLink}>{locale === "th" ? "เปิด PO สำหรับรายการที่เหลือในระบบ PO" : "Order remaining items in PO"}</a></Button>
+                ) : null}
               </CardContent>
             </Card>
           ) : null}
@@ -529,8 +536,33 @@ export default async function PurchaseRequestDetailPage({
           ) : null}
 
           {canApprove ? <ApprovalActionPanel requestId={request.id} /> : null}
-          {canProgress ? <PurchasingProgressPanel requestId={request.id} status={request.status} allowExternalOrder={request.purchaseOrders.length === 0} /> : null}
-          {canConfirmReceipt ? (
+          {canProgress ? (
+            <PurchasingProgressPanel
+              requestId={request.id}
+              status={request.status}
+              poWorkspaceHref={procurementMoved ? receivingLink : undefined}
+              allowExternalOrder={!procurementMoved && request.purchaseOrders.length === 0}
+            />
+          ) : null}
+          {showReceivingHandoff ? (
+            <Alert data-testid="po-receiving-handoff">
+              <Package className="size-4" />
+              <AlertTitle>{locale === "th" ? "บันทึกรับของในระบบ PO" : "Record receiving in PO"}</AlertTitle>
+              <AlertDescription>
+                <p>
+                  {locale === "th"
+                    ? "หน้า PR ยังดูสถานะและประวัติได้ ฝ่ายจัดซื้อบันทึกรับของและเอกสารของใบนี้ในระบบ PO"
+                    : "Status and history stay available here. Purchasing records receipts and documents for this request in PO."}
+                </p>
+                {receivingLink ? (
+                  <Button asChild variant="outline" size="sm" className="mt-1 w-fit max-w-full whitespace-normal">
+                    <a href={receivingLink}>{locale === "th" ? "เปิดใบนี้ในระบบ PO" : "Open this request in PO"}</a>
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {!procurementMoved && canConfirmReceipt ? (
             <ReceiptConfirmationPanel
               key={request.receiptVersion}
               requestId={request.id}
@@ -539,7 +571,7 @@ export default async function PurchaseRequestDetailPage({
               canCloseOutstanding={canCloseOutstanding}
             />
           ) : null}
-          {canEditReceiptReferences ? (
+          {!procurementMoved && canEditReceiptReferences ? (
             <ReceiptReferencePanel
               requestId={request.id}
               expectedVersion={request.receiptVersion}
@@ -554,7 +586,7 @@ export default async function PurchaseRequestDetailPage({
             requestId={request.id}
             expectedVersion={request.receiptVersion}
             receipts={request.receipts}
-            canEditReferences={isPurchasing}
+            canEditReferences={!procurementMoved && isPurchasing}
           />
           </div>
 
@@ -619,8 +651,18 @@ export default async function PurchaseRequestDetailPage({
             </CardContent>
           </Card>
           <PurchaseRequestCommentPanel requestId={request.id} />
-          {cancellationMode ? (
+          {cancellationMode && (!procurementMoved || cancellationMode === "DELETE_DRAFT" ||
+            (request.status !== "ORDERED" && request.purchaseOrders.length === 0)) ? (
             <PurchaseRequestCancellationPanel requestId={request.id} mode={cancellationMode} requestedReason={latestCancellationRequest?.comment} />
+          ) : cancellationMode ? (
+            <Alert>
+              <CircleAlert className="size-4" />
+              <AlertTitle>{locale === "th" ? "ตรวจสอบการยกเลิกกับฝ่ายจัดซื้อ" : "Check cancellation with Purchasing"}</AlertTitle>
+              <AlertDescription>
+                {locale === "th" ? "ไม่สามารถยกเลิกรายการจัดซื้อจากหน้า PR ได้ การยกเลิกใบสั่งซื้อทำในระบบ PO" : "Purchasing records cannot be cancelled from this page. Cancel purchase orders in PO."}
+                {receivingLink ? <a className="mt-1 w-fit underline" href={receivingLink}>{locale === "th" ? "เปิดใบนี้ในระบบ PO" : "Open this request in PO"}</a> : null}
+              </AlertDescription>
+            </Alert>
           ) : null}
         </aside>
       </section>
