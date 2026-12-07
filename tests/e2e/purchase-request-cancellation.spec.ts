@@ -371,6 +371,9 @@ test("Management approver can cancel an ordered PR with a reference", async ({ p
 test("Purchasing can cancel an ordered PR and a PO reference is required", async ({
   page,
 }) => {
+  // This full lifecycle crosses ten sign-ins; the global 30s budget can expire before the final assertion.
+  test.setTimeout(90_000);
+
   await signIn(page);
   const request = await createRequestViaApi(page, { submit: true });
   await approveRequest(page, request.id);
