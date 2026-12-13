@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Ban,
   CircleAlert,
+  Copy,
   Download,
   FilePenLine,
   FileText,
@@ -193,6 +194,12 @@ export default async function PurchaseRequestDetailPage({
             <PriorityBadge priority={request.urgency} locale={locale} />
           </div>
           <div className="grid gap-2 sm:flex sm:flex-wrap sm:justify-end *:w-full sm:*:w-auto">
+            <Button asChild variant="outline" className="rounded-xl">
+              <Link href={`/purchase-requests/new?copyFrom=${encodeURIComponent(request.id)}`}>
+                <Copy />
+                {dictionary.purchaseRequests.copyRequest}
+              </Link>
+            </Button>
             <SharePurchaseRequestButton requestId={request.id} prNumber={request.prNumber} reason={request.reason} />
             {!procurementMoved && request.canCloseOrder ? (
               <CloseOrderButton

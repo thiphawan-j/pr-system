@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signIn } from "./support";
+import { createRequestViaApi, credentials, signIn, switchUser } from "./support";
 
 test("PR review is explicit, preserves edits after cancel, and retains them after a failed submit", async ({ page }) => {
   await signIn(page);
@@ -81,4 +81,74 @@ test("adding and removing PR rows keeps the remaining item details on mobile", a
     await expect(items.first().locator(`input[name$=".${field}"]`)).toHaveValue(value);
   }
   await expect(items.first().locator('input[id$="-total"]')).toHaveValue(/37\.50/);
+});
+
+test("copying a PR prefills editable items but requires a new reason and creates a separate draft", async ({ page }) => {
+  await signIn(page);
+  const source = await createRequestViaApi(page, {
+    reason: "Original reason for the PR copy fixture",
+    itemName: "Packing tape from the original PR",
+    description: "50 mm roll",
+    supplierName: "Synthetic supplier",
+    urgency: "HIGH",
+  });
+  await page.goto(source.url);
+  await page.getByRole("link", { name: /^(คัดลอก PR|Copy PR)$/i }).click();
+  await expect(page).toHaveURL(/\/purchase-requests\/new\?copyFrom=/);
+  await expect(page.locator("#reason")).toHaveValue("");
+  for (const [field, value] of Object.entries({
+    itemName: source.itemName,
+    description: "50 mm roll",
+    supplierName: "Synthetic supplier",
+    quantity: "2",
+    unit: "ชิ้น",
+    unitPrice: "1250",
+  })) {
+    await expect(page.locator(`input[name="items.0.${field}"]`)).toHaveValue(value);
+  }
+
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/purchase-requests") writes++;
+  });
+  await page.getByRole("button", { name: /^(บันทึกและส่งอนุมัติ|Save and submit)$/i }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText(/กรุณาระบุเหตุผลอย่างน้อย 10 ตัวอักษร|Please enter a reason with at least 10 characters/i)).toBeVisible();
+  expect(writes).toBe(0);
+
+  const newReason = "New reason typed for this copied purchase request";
+  await page.locator("#reason").fill(newReason);
+  await page.locator('input[name="items.0.quantity"]').fill("3");
+  const created = page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === "/api/purchase-requests");
+  await page.getByRole("button", { name: /^(บันทึกร่าง|Save draft)$/i }).click();
+  const response = await created;
+  expect(response.ok()).toBe(true);
+  // Saving navigates immediately; read the new ID from the resulting detail page
+  // rather than racing the browser's disposal of the original response body.
+  await expect(page).toHaveURL(/\/purchase-requests\/(?!new$)[^/?]+$/);
+  const id = new URL(page.url()).pathname.split("/").at(-1)!;
+  expect(id).not.toBe(source.id);
+
+  const copyResponse = await page.request.get(`/api/purchase-requests/${id}`);
+  expect(copyResponse.ok()).toBe(true);
+  const copy = await copyResponse.json();
+  expect(copy).toMatchObject({ status: "DRAFT", reason: newReason, urgency: "NORMAL", attachments: [] });
+  expect(copy.prNumber).not.toBe(source.prNumber);
+  expect(copy.items).toMatchObject([{ itemName: source.itemName, quantity: 3, unitPrice: 1250, amount: 3750 }]);
+  const original = await (await page.request.get(`/api/purchase-requests/${source.id}`)).json();
+  expect(original.reason).toBe(source.reason);
+  expect(original.items[0].quantity).toBe(2);
+  expect(copy.items[0].id).not.toBe(original.items[0].id);
+});
+
+test("the copy form does not expose another employee's private PR", async ({ page }) => {
+  await signIn(page);
+  const source = await createRequestViaApi(page, { itemName: "Private copy fixture item" });
+  await switchUser(page, credentials.employee2);
+  const originalResponse = await page.request.get(`/api/purchase-requests/${source.id}`);
+  expect(originalResponse.status()).toBe(403);
+  await page.goto(`/purchase-requests/new?copyFrom=${source.id}`);
+  await expect(page.locator("#reason")).toHaveCount(0);
+  await expect(page.getByText(source.itemName, { exact: true })).toHaveCount(0);
 });
