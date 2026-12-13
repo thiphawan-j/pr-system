@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "@/components/loading/navigation-link";
-import { ChevronLeft, ChevronRight, Eye, FilePenLine } from "lucide-react";
+import { ChevronLeft, ChevronRight, FilePenLine } from "lucide-react";
+
+import { PurchaseRequestOpenIcon } from "@/components/purchase-requests/purchase-request-open-icon";
 
 import { useI18n } from "@/components/i18n/i18n-provider";
 import { PriorityBadge } from "@/components/purchase-requests/priority-badge";
@@ -175,8 +177,8 @@ export function PurchaseRequestList({
               </div>
               <div className="flex gap-2">
                 <Button asChild variant="outline" className="flex-1 rounded-xl">
-                  <Link href={`/purchase-requests/${request.id}`}>
-                    <Eye />
+                  <Link href={`/purchase-requests/${request.id}`} data-testid="pr-open-link">
+                    <PurchaseRequestOpenIcon loadingLabel={dictionary.common.loadingPage} />
                     {dictionary.common.details}
                   </Link>
                 </Button>
@@ -250,8 +252,8 @@ export function PurchaseRequestList({
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
                         <Button asChild variant="outline" size="sm">
-                          <Link href={`/purchase-requests/${request.id}`}>
-                            <Eye />
+                          <Link href={`/purchase-requests/${request.id}`} data-testid="pr-open-link">
+                            <PurchaseRequestOpenIcon loadingLabel={dictionary.common.loadingPage} />
                             {dictionary.common.open}
                           </Link>
                         </Button>

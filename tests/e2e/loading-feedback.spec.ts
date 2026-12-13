@@ -301,3 +301,33 @@ test("a network error during login clears loading and leaves entered credentials
   await expect(page.locator("#password")).toHaveValue("Passw0rd!");
   await expect(activity(page)).toHaveCount(0);
 });
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`opening a PR shows loading only on the selected row at ${viewport.width}px`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(viewport);
+    await authenticate(page, credentials.admin);
+    const id = await firstRequest(page);
+    const destination = `/purchase-requests/${id}`;
+    expect((await page.request.get(destination)).ok()).toBe(true);
+    await page.goto("/purchase-requests");
+
+    const visibleLinks = page.locator('[data-testid="pr-open-link"]:visible');
+    const selected = visibleLinks.and(page.locator(`a[href="${destination}"]`));
+    await expect(selected).toBeVisible();
+    await expect(page.getByTestId("pr-open-spinner")).toHaveCount(0);
+    const pending = await holdNavigation(page, (url) => url.pathname === destination);
+    try {
+      await selected.click();
+      await pending.arrived;
+      await expect(selected.getByTestId("pr-open-spinner")).toBeVisible();
+      await expect(selected.getByRole("status")).toHaveText(/กำลังโหลด|loading/i);
+      await expect(page.getByTestId("pr-open-spinner")).toHaveCount(1);
+    } finally {
+      pending.release();
+    }
+    await expect(page).toHaveURL(new RegExp(`${destination}$`));
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/PR-/i);
+    await expect(page.getByTestId("pr-open-spinner")).toHaveCount(0);
+  });
+}
