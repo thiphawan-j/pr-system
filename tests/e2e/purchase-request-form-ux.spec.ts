@@ -124,9 +124,11 @@ test("copying a PR prefills editable items but requires a new reason and creates
   await page.getByRole("button", { name: /^(บันทึกร่าง|Save draft)$/i }).click();
   const response = await created;
   expect(response.ok()).toBe(true);
-  const { id } = await response.json();
+  // Saving navigates immediately; read the new ID from the resulting detail page
+  // rather than racing the browser's disposal of the original response body.
+  await expect(page).toHaveURL(/\/purchase-requests\/(?!new$)[^/?]+$/);
+  const id = new URL(page.url()).pathname.split("/").at(-1)!;
   expect(id).not.toBe(source.id);
-  await expect(page).toHaveURL(new RegExp(`/purchase-requests/${id}$`));
 
   const copyResponse = await page.request.get(`/api/purchase-requests/${id}`);
   expect(copyResponse.ok()).toBe(true);
