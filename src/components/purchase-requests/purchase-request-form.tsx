@@ -75,6 +75,9 @@ type PurchaseRequestFormProps = {
   session: SessionUser;
   requestId?: string;
   initialData?: PurchaseRequestDetail;
+  copiedItems?: Array<Pick<PurchaseRequestFormValues["items"][number],
+    "itemName" | "description" | "supplierName" | "quantity" | "unit" | "unitPrice" | "amount"
+  >>;
 };
 
 export function PurchaseRequestForm({
@@ -82,6 +85,7 @@ export function PurchaseRequestForm({
   session,
   requestId,
   initialData,
+  copiedItems,
 }: PurchaseRequestFormProps) {
   const router = useRouter();
   const rowIdPrefix = useId();
@@ -152,7 +156,7 @@ export function PurchaseRequestForm({
           department: session.department as PurchaseRequestFormValues["department"],
           reason: "",
           urgency: "NORMAL",
-          items: [{ ...itemDefaults }],
+          items: copiedItems?.length ? copiedItems : [{ ...itemDefaults }],
           submit: false,
           requesterComment: "",
         },
