@@ -11,17 +11,52 @@ function toDate(value: DateInput) {
   return value instanceof Date ? value : new Date(value);
 }
 
+// Constructing Intl.DateTimeFormat is far more expensive than using it, and these
+// helpers run once per row, so every formatter is created once and reused.
+const bangkokPartsFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: appTimeZone,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+function createLocaleFormatterCache(options: Intl.DateTimeFormatOptions) {
+  const formatters = new Map<Locale, Intl.DateTimeFormat>();
+
+  return (locale: Locale) => {
+    let formatter = formatters.get(locale);
+
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat(getIntlLocale(locale), options);
+      formatters.set(locale, formatter);
+    }
+
+    return formatter;
+  };
+}
+
+const getDateFormatter = createLocaleFormatterCache({
+  timeZone: appTimeZone,
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+const getDateTimeFormatter = createLocaleFormatterCache({
+  timeZone: appTimeZone,
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 function getBangkokDateTimeParts(value: DateInput) {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: appTimeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(toDate(value));
+  const parts = bangkokPartsFormatter.formatToParts(toDate(value));
 
   return Object.fromEntries(
     parts
@@ -69,26 +104,14 @@ export function formatNumber(value: number, locale: Locale = defaultLocale) {
 }
 
 export function formatDate(value: string | Date, locale: Locale = defaultLocale) {
-  return new Intl.DateTimeFormat(getIntlLocale(locale), {
-    timeZone: appTimeZone,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value));
+  return getDateFormatter(locale).format(new Date(value));
 }
 
 export function formatDateTime(
   value: string | Date,
   locale: Locale = defaultLocale,
 ) {
-  return new Intl.DateTimeFormat(getIntlLocale(locale), {
-    timeZone: appTimeZone,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return getDateTimeFormatter(locale).format(new Date(value));
 }
 
 export function formatStatus(

@@ -972,6 +972,7 @@ async function sendCancellationNotification(
 export async function listPurchaseRequests(
   session: SessionUser,
   filters: PurchaseRequestFilters,
+  limit?: number,
 ) {
   const db = getDb();
   const where = buildFilterWhere(session, filters);
@@ -981,6 +982,7 @@ export async function listPurchaseRequests(
     where,
     select: purchaseRequestListSelect,
     orderBy,
+    take: limit,
   });
 
   return requests.map(toListItem);
@@ -2425,19 +2427,16 @@ export async function getDashboardSummary(session: SessionUser) {
           receivedAt: null,
         },
       }),
-      db.purchaseRequest.findMany({
+      // One row per document date instead of one row per PR.
+      db.purchaseRequest.groupBy({
+        by: ["requestDate"],
         where: {
           ...visibleWhere,
           requestDate: {
             gte: toUtcStartOfDayFromDateValue(monthlyStartDate),
           },
         },
-        select: {
-          requestDate: true,
-        },
-        orderBy: {
-          requestDate: "asc",
-        },
+        _count: { _all: true },
       }),
     ]);
 
@@ -2445,20 +2444,21 @@ export async function getDashboardSummary(session: SessionUser) {
   const weeklyMap = new Map<string, number>();
   const monthlyMap = new Map<string, number>();
 
-  recent.forEach((request) => {
-    const requestDate = toBangkokDateValue(request.requestDate);
+  recent.forEach((group) => {
+    const count = group._count._all;
+    const requestDate = toBangkokDateValue(group.requestDate);
     const weekStartDate = getWeekStartDateValue(requestDate);
-    const monthStartDate = `${toBangkokMonthValue(request.requestDate)}-01`;
+    const monthStartDate = `${toBangkokMonthValue(group.requestDate)}-01`;
 
     if (requestDate >= dailyStartDate) {
-      dailyMap.set(requestDate, (dailyMap.get(requestDate) ?? 0) + 1);
+      dailyMap.set(requestDate, (dailyMap.get(requestDate) ?? 0) + count);
     }
 
     if (weekStartDate >= weeklyStartDate) {
-      weeklyMap.set(weekStartDate, (weeklyMap.get(weekStartDate) ?? 0) + 1);
+      weeklyMap.set(weekStartDate, (weeklyMap.get(weekStartDate) ?? 0) + count);
     }
 
-    monthlyMap.set(monthStartDate, (monthlyMap.get(monthStartDate) ?? 0) + 1);
+    monthlyMap.set(monthStartDate, (monthlyMap.get(monthStartDate) ?? 0) + count);
   });
 
   const day = [];
@@ -2516,72 +2516,93 @@ export async function getReportSummary(
   filters: PurchaseRequestFilters,
 ) {
   const db = getDb();
-  const requests = await db.purchaseRequest.findMany({
-    where: buildFilterWhere(session, filters),
-    include: {
-      requester: true,
-    },
-    orderBy: {
-      requestDate: "desc",
-    },
+  const where = buildFilterWhere(session, filters);
+
+  // Aggregate in PostgreSQL. requestDate has day granularity, so the date groups
+  // stay small and months can still be derived in Bangkok time.
+  const [dateGroups, departmentGroups, requesterGroups] = await Promise.all([
+    db.purchaseRequest.groupBy({
+      by: ["requestDate"],
+      where,
+      _count: { _all: true },
+      _sum: { totalAmount: true },
+      orderBy: { requestDate: "desc" },
+    }),
+    db.purchaseRequest.groupBy({
+      by: ["department"],
+      where,
+      _count: { _all: true },
+      _sum: { totalAmount: true },
+      orderBy: { _max: { requestDate: "desc" } },
+    }),
+    db.purchaseRequest.groupBy({
+      by: ["requesterId"],
+      where,
+      _count: { _all: true },
+      _sum: { totalAmount: true },
+      orderBy: { _max: { requestDate: "desc" } },
+    }),
+  ]);
+  const requesters = await db.user.findMany({
+    where: { id: { in: requesterGroups.map((group) => group.requesterId) } },
+    select: { id: true, name: true },
   });
+  const requesterNames = new Map(
+    requesters.map((requester) => [requester.id, requester.name]),
+  );
 
-  const byDepartmentMap = new Map<string, { totalAmount: number; count: number }>();
-  const byRequesterMap = new Map<string, { totalAmount: number; count: number }>();
-  const byMonthMap = new Map<string, { totalAmount: number; count: number }>();
-
-  requests.forEach((request) => {
-    const amount = decimalToNumber(request.totalAmount);
-    const month = toBangkokMonthValue(request.requestDate);
-
-    const department = byDepartmentMap.get(request.department) ?? {
-      totalAmount: 0,
-      count: 0,
-    };
-    department.totalAmount += amount;
-    department.count += 1;
-    byDepartmentMap.set(request.department, department);
-
-    const requester = byRequesterMap.get(request.requester.name) ?? {
-      totalAmount: 0,
-      count: 0,
-    };
-    requester.totalAmount += amount;
-    requester.count += 1;
-    byRequesterMap.set(request.requester.name, requester);
-
-    const byMonth = byMonthMap.get(month) ?? { totalAmount: 0, count: 0 };
-    byMonth.totalAmount += amount;
-    byMonth.count += 1;
-    byMonthMap.set(month, byMonth);
-  });
+  const byDepartment = sumReportGroups(
+    departmentGroups,
+    (group) => group.department,
+  );
+  const byRequester = sumReportGroups(
+    requesterGroups,
+    (group) => requesterNames.get(group.requesterId) ?? group.requesterId,
+  );
+  const byMonth = sumReportGroups(dateGroups, (group) =>
+    toBangkokMonthValue(group.requestDate),
+  );
 
   return {
-    totalAmount: requests.reduce(
-      (sum, request) => sum + decimalToNumber(request.totalAmount),
-      0,
+    totalAmount: Number(
+      byMonth.reduce((sum, item) => sum + item.totalAmount, 0).toFixed(2),
     ),
-    totalRequests: requests.length,
-    byDepartment: Array.from(byDepartmentMap.entries()).map(
-      ([department, value]) => ({
-        department,
-        totalAmount: Number(value.totalAmount.toFixed(2)),
-        count: value.count,
-      }),
-    ),
-    byRequester: Array.from(byRequesterMap.entries()).map(
-      ([requesterName, value]) => ({
-        requesterName,
-        totalAmount: Number(value.totalAmount.toFixed(2)),
-        count: value.count,
-      }),
-    ),
-    byMonth: Array.from(byMonthMap.entries()).map(([month, value]) => ({
-      month,
-      totalAmount: Number(value.totalAmount.toFixed(2)),
-      count: value.count,
+    totalRequests: byMonth.reduce((sum, item) => sum + item.count, 0),
+    byDepartment: byDepartment.map(({ key, ...totals }) => ({
+      department: key,
+      ...totals,
     })),
+    byRequester: byRequester.map(({ key, ...totals }) => ({
+      requesterName: key,
+      ...totals,
+    })),
+    byMonth: byMonth.map(({ key, ...totals }) => ({ month: key, ...totals })),
   } satisfies ReportsSummary;
+}
+
+/** Merges database groups that share a label, keeping first-seen order. */
+function sumReportGroups<
+  Group extends {
+    _count: { _all: number };
+    _sum: { totalAmount: Prisma.Decimal | null };
+  },
+>(groups: Group[], getKey: (group: Group) => string) {
+  const totals = new Map<string, { totalAmount: number; count: number }>();
+
+  groups.forEach((group) => {
+    const key = getKey(group);
+    const current = totals.get(key) ?? { totalAmount: 0, count: 0 };
+
+    current.totalAmount += decimalToNumber(group._sum.totalAmount ?? 0);
+    current.count += group._count._all;
+    totals.set(key, current);
+  });
+
+  return Array.from(totals.entries()).map(([key, value]) => ({
+    key,
+    totalAmount: Number(value.totalAmount.toFixed(2)),
+    count: value.count,
+  }));
 }
 
 export async function getShellContext(session: SessionUser) {

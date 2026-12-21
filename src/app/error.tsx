@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { startTransition, useEffect } from "react";
 
 import { useI18n } from "@/components/i18n/i18n-provider";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,16 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const router = useRouter();
   const { dictionary, locale } = useI18n();
+
+  function handleRetry() {
+    // reset() alone re-renders the failed server payload; refresh refetches it.
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
+  }
 
   useEffect(() => {
     console.error(error);
@@ -30,7 +40,7 @@ export default function GlobalError({
         <p className="text-muted-foreground">
           {dictionary.error.unexpectedDescription}
         </p>
-        <Button onClick={reset}>{dictionary.common.retry}</Button>
+        <Button onClick={handleRetry}>{dictionary.common.retry}</Button>
       </div>
     </div>
   );
