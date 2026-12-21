@@ -16,15 +16,21 @@ import {
   listPurchaseRequests,
 } from "@/server/purchase-requests/purchase-request.service";
 
+const pendingPreviewLimit = 5;
+
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const queueParams = await searchParams;
   const session = await requireSession();
   const [summary, pendingRequests, locale, dictionary, workQueue] = await Promise.all([
     getDashboardSummary(session),
-    listPurchaseRequests(session, {
-      status: "PENDING_APPROVAL",
-      sort: "pr_desc",
-    }),
+    listPurchaseRequests(
+      session,
+      {
+        status: "PENDING_APPROVAL",
+        sort: "pr_desc",
+      },
+      pendingPreviewLimit,
+    ),
     getCurrentLocale(),
     getCurrentDictionary(),
     getPersonalWorkQueue(session, queueParams),
@@ -106,8 +112,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
-            {pendingRequests.slice(0, 5).length ? (
-              pendingRequests.slice(0, 5).map((request) => (
+            {pendingRequests.length ? (
+              pendingRequests.map((request) => (
                 <Link
                   key={request.id}
                   href={`/purchase-requests/${request.id}`}
