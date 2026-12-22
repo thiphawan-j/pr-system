@@ -31,23 +31,43 @@ export function PurchasingProgressPanel({
 }: PurchasingProgressPanelProps) {
   const router = useRouter();
   const [comment, setComment] = useState("");
+  const [commentRequired, setCommentRequired] = useState(false);
   const [pendingAction, setPendingAction] = useState<PurchasingAction | null>(null);
   const [isPending, setIsPending] = useState(false);
   const pendingRef = useRef(false);
+  const commentRef = useRef<HTMLTextAreaElement>(null);
+  const actionBarRef = useRef<HTMLDivElement>(null);
   const busy = isPending || router.isPending;
+  const commentInvalid = commentRequired && !comment.trim();
   const { dictionary, locale } = useI18n();
 
   useEffect(() => {
     setComment("");
+    setCommentRequired(false);
   }, [status]);
+
+  function keepCommentVisible() {
+    const input = commentRef.current;
+    const actionBar = actionBarRef.current;
+    if (!input || !actionBar || window.getComputedStyle(actionBar).position !== "fixed") return;
+
+    const inputBounds = input.getBoundingClientRect();
+    const errorBottom = document.getElementById("purchasing-comment-error")?.getBoundingClientRect().bottom ?? inputBounds.bottom;
+    if (inputBounds.top < 96 || errorBottom > actionBar.getBoundingClientRect().top - 12) {
+      input.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  }
 
   function handleSubmit(action: PurchasingAction) {
     if (pendingRef.current || busy) return;
     if (action !== "ORDERED" && !comment.trim()) {
-      toast.error(dictionary.approval.purchasingCommentRequired);
+      setCommentRequired(true);
+      commentRef.current?.focus();
+      requestAnimationFrame(keepCommentVisible);
       return;
     }
 
+    setCommentRequired(false);
     setPendingAction(action);
     pendingRef.current = true;
     setIsPending(true);
@@ -88,21 +108,31 @@ export function PurchasingProgressPanel({
   }
 
   return (
-    <Card className="border-border/70">
+    <Card className="gap-3 border-border/70 py-3 lg:gap-4 lg:py-4">
       <CardHeader>
-        <CardTitle>{dictionary.approval.purchasingTitle}</CardTitle>
+        <CardTitle role="heading" aria-level={2}>{dictionary.approval.purchasingTitle}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="purchasing-comment">{dictionary.common.comment}</Label>
           <Textarea
             id="purchasing-comment"
-            rows={4}
+            ref={commentRef}
+            className="max-lg:max-h-40 max-lg:scroll-mt-24 max-lg:scroll-mb-36"
+            rows={3}
             disabled={busy}
             value={comment}
+            aria-invalid={commentInvalid}
+            aria-describedby={commentInvalid ? "purchasing-comment-error" : undefined}
+            onFocus={keepCommentVisible}
             onChange={(event) => setComment(event.target.value)}
             placeholder={dictionary.approval.purchasingCommentPlaceholder}
           />
+          {commentInvalid ? (
+            <p id="purchasing-comment-error" role="alert" className="text-xs text-destructive">
+              {dictionary.approval.purchasingCommentRequired}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {dictionary.approval.purchasingReturnExamples.map((example) => (
               <Button
@@ -123,19 +153,23 @@ export function PurchasingProgressPanel({
             ))}
           </div>
         </div>
-        <div className="grid gap-2">
+        {poWorkspaceHref === null ? (
+          <p className="text-sm text-muted-foreground">
+            {locale === "th" ? "ออกใบสั่งซื้อในระบบ PO กรุณาติดต่อผู้ดูแลหากยังไม่มีลิงก์เข้าระบบ" : "Create purchase orders in PO. Contact an administrator if you do not have the PO link."}
+          </p>
+        ) : null}
+        {poWorkspaceHref === undefined && allowExternalOrder ? (
+          <p className="text-xs text-muted-foreground">{dictionary.purchaseOrders.externalPoHint}</p>
+        ) : null}
+        <div ref={actionBarRef} data-testid="purchasing-action-bar" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 gap-2 border-t border-border bg-card p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg lg:static lg:grid-cols-1 lg:border-0 lg:p-0 lg:shadow-none">
           {poWorkspaceHref ? (
-            <Button asChild className="rounded-xl">
+            <Button asChild className="col-span-2 h-auto min-h-11 rounded-xl px-2 py-2 whitespace-normal lg:col-span-1">
               <a id="convert-pr-to-po" href={poWorkspaceHref}>
                 {locale === "th" ? "เปิดใบนี้ในระบบ PO" : "Open this request in PO"}
               </a>
             </Button>
-          ) : poWorkspaceHref === null ? (
-            <p className="text-sm text-muted-foreground">
-              {locale === "th" ? "ออกใบสั่งซื้อในระบบ PO กรุณาติดต่อผู้ดูแลหากยังไม่มีลิงก์เข้าระบบ" : "Create purchase orders in PO. Contact an administrator if you do not have the PO link."}
-            </p>
-          ) : (
-          <Button asChild className="rounded-xl">
+          ) : poWorkspaceHref === undefined ? (
+          <Button asChild className={`h-auto min-h-11 rounded-xl px-2 py-2 whitespace-normal ${allowExternalOrder ? "" : "col-span-2 lg:col-span-1"}`}>
             <Link
               id="convert-pr-to-po"
               href={`/purchase-requests/${requestId}/purchase-orders/new`}
@@ -146,13 +180,12 @@ export function PurchasingProgressPanel({
               {dictionary.purchaseOrders.convert}
             </Link>
           </Button>
-          )}
-          {poWorkspaceHref === undefined && allowExternalOrder ? <>
-          <p className="text-xs text-muted-foreground">{dictionary.purchaseOrders.externalPoHint}</p>
+          ) : null}
+          {poWorkspaceHref === undefined && allowExternalOrder ? (
           <Button
             type="button"
             variant="outline"
-            className="rounded-xl"
+            className="h-auto min-h-11 rounded-xl px-2 py-2 whitespace-normal"
             disabled={busy}
             loading={busy && pendingAction === "ORDERED"}
             onClick={() => handleSubmit("ORDERED")}
@@ -161,12 +194,11 @@ export function PurchasingProgressPanel({
               ? dictionary.common.saving
               : dictionary.approval.approvePo}
           </Button>
-          </> : null}
-          <div className="grid gap-2 sm:grid-cols-2">
+          ) : null}
             <Button
               type="button"
               variant="secondary"
-              className="rounded-xl"
+              className="h-auto min-h-11 rounded-xl px-2 py-2 whitespace-normal"
               disabled={busy}
               loading={busy && pendingAction === "REQUEST_CLARIFICATION"}
             onClick={() => handleSubmit("REQUEST_CLARIFICATION")}
@@ -177,8 +209,8 @@ export function PurchasingProgressPanel({
             </Button>
             <Button
               type="button"
-              variant="destructive"
-              className="rounded-xl"
+              variant="secondary"
+              className="h-auto min-h-11 rounded-xl px-2 py-2 whitespace-normal"
               disabled={busy}
               loading={busy && pendingAction === "REQUEST_REVISION"}
             onClick={() => handleSubmit("REQUEST_REVISION")}
@@ -187,7 +219,6 @@ export function PurchasingProgressPanel({
                 ? dictionary.common.saving
                 : dictionary.approval.requestRevision}
             </Button>
-          </div>
         </div>
       </CardContent>
     </Card>

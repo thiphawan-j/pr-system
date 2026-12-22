@@ -132,7 +132,7 @@ test("Purchasing can open the shared URL and order an approved PR with its exist
   const orderResponse = page.waitForResponse((response) =>
     response.url().endsWith(`/purchase-requests/${request.id}/status`) && response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: /อนุมัติเปิด PO|approve po opening/i }).click();
+  await page.getByRole("button", { name: /บันทึก PO ที่ออกนอกระบบ|record externally issued po/i }).click();
   await expectStatus(await orderResponse, 200);
   expect((await getRequest(page, request.id)).status).toBe("ORDERED");
 });
@@ -150,6 +150,7 @@ test("the assigned approver can follow the shared URL and approve the original P
     response.url().endsWith(`/purchase-requests/${request.id}/approval`) && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: /^อนุมัติ$|^approve$/i }).click();
+  await page.getByTestId("confirm-approval-decision").click();
   await expectStatus(await approvalResponse, 200);
   expect((await getRequest(page, request.id)).status).toBe("APPROVED");
 });
@@ -185,13 +186,15 @@ test("a shared link grants an unrelated employee neither PR data nor workflow ac
   const sharedLink = await openShareDialog(page);
   await authenticate(page, credentials.employee2);
   await page.goto(sharedLink);
-  await expect(page.getByRole("heading", { name: /เกิดข้อผิดพลาดที่ไม่คาดคิด|something went wrong/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /ไม่พบหน้าที่ต้องการ|page not found/i })).toBeVisible();
   await expect(page.locator("#share-pr-button")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(request.reason);
   await expectStatus(await page.request.get(`/api/purchase-requests/${request.id}`), 403);
   await expectStatus(await page.request.post(`/api/purchase-requests/${request.id}/comments`, {
     data: { comment: "Knowing the shared URL must not grant permission to comment" },
   }), 403);
+  await page.goto("/purchase-requests/nonexistent-pr");
+  await expect(page.getByRole("heading", { name: /ไม่พบหน้าที่ต้องการ|page not found/i })).toBeVisible();
 });
 
 for (const clipboard of ["unavailable", "denied"] as const) {

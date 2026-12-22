@@ -1,6 +1,9 @@
 import { RequestTrackingSummary } from "@/components/purchase-requests/request-tracking-summary";
 import Link from "@/components/loading/navigation-link";
 import { DownloadButton } from "@/components/shared/download-button";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
 import {
   ArrowLeft,
   Ban,
@@ -62,19 +65,37 @@ import { requireSession } from "@/server/auth/session";
 import { getCurrentDictionary, getCurrentLocale } from "@/server/i18n";
 import { poManagementUrl, poOwnsProcurement, poReceivingUrl } from "@/server/purchase-orders/procurement-ownership";
 import { getPurchaseRequestById } from "@/server/purchase-requests/purchase-request.service";
+import { isAppError } from "@/server/shared/errors";
+
+const loadRequest = cache(async (id: string) => {
+  const session = await requireSession();
+  return getPurchaseRequestById(id, session).catch((error: unknown) => {
+    if (isAppError(error) && (error.statusCode === 403 || error.statusCode === 404)) notFound();
+    throw error;
+  });
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const [request, dictionary] = await Promise.all([
+    loadRequest(id),
+    getCurrentDictionary(),
+  ]);
+  return { title: `${dictionary.navigation.purchaseRequests} ${request.prNumber}` };
+}
 
 export default async function PurchaseRequestDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const [session, locale, dictionary] = await Promise.all([
+  const { id } = await params;
+  const [session, locale, dictionary, request] = await Promise.all([
     requireSession(),
     getCurrentLocale(),
     getCurrentDictionary(),
+    loadRequest(id),
   ]);
-  const { id } = await params;
-  const request = await getPurchaseRequestById(id, session);
   const isPurchasingReturnStatus =
     request.status === "NEED_REVISION" ||
     request.status === "NEED_CLARIFICATION";
@@ -152,7 +173,12 @@ export default async function PurchaseRequestDetailPage({
     { label: dictionary.common.documentDate, value: formatDate(request.requestDate, locale) },
     { label: dictionary.common.department, value: getDepartmentLabel(request.department, locale) },
     { label: dictionary.common.requester, value: request.requester.name },
-    { label: dictionary.purchaseRequests.currentApprover, value: request.currentApprover?.name ?? dictionary.common.none },
+    {
+      label: request.status === "PENDING_APPROVAL" || request.status === "SUBMITTED"
+        ? dictionary.purchaseRequests.currentApprover
+        : dictionary.purchaseRequests.currentAssignee,
+      value: request.currentApprover?.name ?? dictionary.common.none,
+    },
     ...(request.orderedAt ? [{ label: dictionary.common.orderedDate, value: formatDate(request.orderedAt, locale) }] : []),
     ...(request.receivedAt ? [{ label: dictionary.common.receivedDate, value: formatDate(request.receivedAt, locale) }] : []),
     ...(request.completedAt ? [{ label: dictionary.common.completedDate, value: formatDate(request.completedAt, locale) }] : []),
@@ -161,9 +187,44 @@ export default async function PurchaseRequestDetailPage({
     ...(request.status === "COMPLETED" || request.taxInvoiceNumber
       ? [{ label: dictionary.common.taxInvoiceNumber, value: request.taxInvoiceNumber ?? dictionary.common.none }] : []),
   ];
+  const documentActions = (
+    <>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant="outline" className="rounded-xl">
+          <Link href={`/purchase-requests/new?copyFrom=${encodeURIComponent(request.id)}`}>
+            <Copy />
+            {dictionary.purchaseRequests.copyRequest}
+          </Link>
+        </Button>
+        <SharePurchaseRequestButton requestId={request.id} prNumber={request.prNumber} reason={request.reason} />
+        {!procurementMoved && request.canCloseOrder ? (
+          <CloseOrderButton
+            requestId={request.id}
+            expectedVersion={request.receiptVersion}
+            prNumber={request.prNumber}
+          />
+        ) : null}
+        {canEdit ? (
+          <Button asChild variant="outline" className="rounded-xl">
+            <a href={`/purchase-requests/${request.id}/edit`}>
+              <FilePenLine />
+              {isPurchasingReturnStatus ? dictionary.purchaseRequests.editReturnedRequest : dictionary.purchaseRequests.editDraft}
+            </a>
+          </Button>
+        ) : null}
+        {request.status === "DRAFT" && isOwner ? (
+          <SubmitPurchaseRequestButton requestId={request.id} />
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-x-6 gap-y-1 border-t border-border/70 pt-2 text-xs leading-5 text-muted-foreground sm:flex-row sm:flex-wrap sm:pt-4">
+        <p>{dictionary.common.createdAt} {formatDateTime(request.createdAt, locale)}</p>
+        <p>{dictionary.common.updatedAt} {formatDateTime(request.updatedAt, locale)}</p>
+      </div>
+    </>
+  );
 
   return (
-    <div className="min-w-0 space-y-6 wrap-anywhere">
+    <div className={`min-w-0 space-y-6 wrap-anywhere ${canApprove ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0" : canProgress ? "pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-0" : ""}`}>
       {request.hasPendingPurchaseOrderChange ? (
         <Alert className="border-amber-500/40 bg-amber-500/10" id="pending-po-change-notice">
           <CircleAlert className="size-4" />
@@ -181,8 +242,8 @@ export default async function PurchaseRequestDetailPage({
         {dictionary.navigation.purchaseRequests}
       </Link>
 
-      <section className="space-y-5 rounded-3xl border border-border/70 bg-card/90 p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className={canApprove || canProgress ? `grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6 ${canProgress ? "lg:grid-rows-[auto_1fr] lg:gap-y-0" : ""}` : ""}>
+        <section className={`min-w-0 space-y-3 rounded-3xl border border-border/70 bg-card/90 p-4 sm:space-y-5 sm:p-6 ${canProgress ? "lg:rounded-b-none lg:border-b-0 lg:pb-3" : ""}`}>
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge
               status={request.status}
@@ -193,50 +254,45 @@ export default async function PurchaseRequestDetailPage({
             />
             <PriorityBadge priority={request.urgency} locale={locale} />
           </div>
-          <div className="grid gap-2 sm:flex sm:flex-wrap sm:justify-end *:w-full sm:*:w-auto">
-            <Button asChild variant="outline" className="rounded-xl">
-              <Link href={`/purchase-requests/new?copyFrom=${encodeURIComponent(request.id)}`}>
-                <Copy />
-                {dictionary.purchaseRequests.copyRequest}
-              </Link>
-            </Button>
-            <SharePurchaseRequestButton requestId={request.id} prNumber={request.prNumber} reason={request.reason} />
-            {!procurementMoved && request.canCloseOrder ? (
-              <CloseOrderButton
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:gap-5">
+            <div className="min-w-0 space-y-2">
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{request.prNumber}</h1>
+              <p className={`text-sm text-muted-foreground ${canProgress ? "max-lg:truncate" : ""}`}>{request.requester.name} · {getDepartmentLabel(request.department, locale)}</p>
+              {!canProgress ? <DetailText text={request.reason} locale={locale} className="text-base text-muted-foreground" /> : null}
+            </div>
+            <div aria-label={dictionary.purchaseRequests.totalSummary} className="min-w-0 space-y-1 rounded-2xl bg-primary/5 p-3 sm:p-4 md:min-w-44 md:border-l md:border-border/70 md:bg-transparent md:py-0 md:pr-0 md:pl-6 md:text-right">
+              <p className="text-sm text-muted-foreground">{dictionary.common.totalAmount}</p>
+              <p className="text-3xl font-semibold tracking-tight text-primary tabular-nums">{formatCurrency(request.totalAmount, locale)}</p>
+              <p className="text-xs text-muted-foreground">{dictionary.purchaseRequests.itemList} · {formatNumber(request.items.length, locale)} {dictionary.common.itemCount}</p>
+            </div>
+          </div>
+          {!canProgress ? documentActions : null}
+        </section>
+        {canApprove ? (
+          <ApprovalActionPanel
+            requestId={request.id}
+            prNumber={request.prNumber}
+            requesterName={request.requester.name}
+            totalAmount={request.totalAmount}
+          />
+        ) : null}
+        {canProgress ? (
+          <>
+            <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <PurchasingProgressPanel
                 requestId={request.id}
-                expectedVersion={request.receiptVersion}
-                prNumber={request.prNumber}
+                status={request.status}
+                poWorkspaceHref={procurementMoved ? receivingLink : undefined}
+                allowExternalOrder={!procurementMoved && request.purchaseOrders.length === 0}
               />
-            ) : null}
-            {canEdit ? (
-              <Button asChild variant="outline" className="rounded-xl">
-                <a href={`/purchase-requests/${request.id}/edit`}>
-                  <FilePenLine />
-                  {isPurchasingReturnStatus ? dictionary.purchaseRequests.editReturnedRequest : dictionary.purchaseRequests.editDraft}
-                </a>
-              </Button>
-            ) : null}
-            {request.status === "DRAFT" && isOwner ? (
-              <SubmitPurchaseRequestButton requestId={request.id} />
-            ) : null}
-          </div>
-        </div>
-        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-          <div className="min-w-0 space-y-2">
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{request.prNumber}</h1>
-            <DetailText text={request.reason} locale={locale} className="text-base text-muted-foreground" />
-          </div>
-          <div aria-label={dictionary.purchaseRequests.totalSummary} className="min-w-0 space-y-1 rounded-2xl bg-primary/5 p-4 md:min-w-56 md:border-l md:border-border/70 md:bg-transparent md:py-0 md:pr-0 md:pl-6 md:text-right">
-            <p className="text-sm text-muted-foreground">{dictionary.common.totalAmount}</p>
-            <p className="text-3xl font-semibold tracking-tight text-primary tabular-nums">{formatCurrency(request.totalAmount, locale)}</p>
-            <p className="text-xs text-muted-foreground">{dictionary.purchaseRequests.itemList} · {formatNumber(request.items.length, locale)} {dictionary.common.itemCount}</p>
-          </div>
-        </div>
-        <div className="flex flex-col gap-x-6 gap-y-1 border-t border-border/70 pt-4 text-xs leading-5 text-muted-foreground sm:flex-row sm:flex-wrap">
-          <p>{dictionary.common.createdAt} {formatDateTime(request.createdAt, locale)}</p>
-          <p>{dictionary.common.updatedAt} {formatDateTime(request.updatedAt, locale)}</p>
-        </div>
-      </section>
+            </div>
+            <section className="min-w-0 space-y-3 rounded-3xl border border-border/70 bg-card/90 p-4 sm:space-y-5 sm:p-6 lg:col-start-1 lg:row-start-2 lg:rounded-t-none lg:border-t-0 lg:pt-2">
+              <DetailText text={request.reason} locale={locale} className="text-base text-muted-foreground" />
+              {documentActions}
+            </section>
+          </>
+        ) : null}
+      </div>
 
       {request.status === "CANCEL_REQUESTED" ? (
         <Alert className="border-amber-500/25 bg-amber-500/10 text-amber-950 dark:text-amber-100">
@@ -547,15 +603,6 @@ export default async function PurchaseRequestDetailPage({
             </Card>
           ) : null}
 
-          {canApprove ? <ApprovalActionPanel requestId={request.id} /> : null}
-          {canProgress ? (
-            <PurchasingProgressPanel
-              requestId={request.id}
-              status={request.status}
-              poWorkspaceHref={procurementMoved ? receivingLink : undefined}
-              allowExternalOrder={!procurementMoved && request.purchaseOrders.length === 0}
-            />
-          ) : null}
           {showReceivingHandoff ? (
             <Alert data-testid="po-receiving-handoff">
               <Package className="size-4" />
