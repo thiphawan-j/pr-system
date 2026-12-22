@@ -113,7 +113,7 @@ async function isolatedTestDatabase() {
 async function expireOwnShare(orderId: string, shareId: string) {
   const client = await isolatedTestDatabase();
   try {
-    const result = await client.query('UPDATE "PurchaseOrderShare" SET "expiresAt" = NOW() - INTERVAL \'1 second\' WHERE "id" = $1 AND "purchaseOrderId" = $2', [shareId, orderId]);
+    const result = await client.query('UPDATE "PurchaseOrderShare" SET "expiresAt" = (NOW() AT TIME ZONE \'UTC\') - INTERVAL \'1 second\' WHERE "id" = $1 AND "purchaseOrderId" = $2', [shareId, orderId]);
     expect(result.rowCount).toBe(1);
   } finally { await client.end(); }
 }
