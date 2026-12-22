@@ -6,6 +6,11 @@ import { getCurrentDictionary } from "@/server/i18n";
 import { getPurchaseRequestById } from "@/server/purchase-requests/purchase-request.service";
 import { isAppError } from "@/server/shared/errors";
 
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.purchaseRequests.createTitle };
+}
+
 export default async function CreatePurchaseRequestPage({
   searchParams,
 }: {

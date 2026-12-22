@@ -230,9 +230,9 @@ export const dictionaries = {
         "แนบ PDF, เอกสาร Office, รูปภาพ หรือไฟล์ประกอบการขอซื้อก่อนบันทึกหรือส่งอนุมัติ",
       attachmentsInput: "อัปโหลดเอกสารหรือรูปภาพ",
       attachmentsHint: "รองรับสูงสุด 10 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
-      attachmentPasteTitle: "ลากไฟล์มาวาง หรือวางภาพจาก Clipboard",
+      attachmentPasteTitle: "เลือกไฟล์หรือลากไฟล์มาวาง",
       attachmentPasteHint:
-        "ลากไฟล์มาที่นี่ หรือคลิกแล้วกด Ctrl+V / Cmd+V หลังจับภาพหน้าจอ",
+        "แตะเพื่อเลือกเอกสารหรือรูปภาพ หรือกด Ctrl+V / Cmd+V เพื่อวางภาพหน้าจอ",
       attachmentPasteSuccess: "เพิ่มภาพหน้าจอในไฟล์แนบแล้ว",
       attachmentDropSuccess: "เพิ่มไฟล์แนบแล้ว",
       selectedAttachments: "ไฟล์ที่เลือก",
@@ -1077,9 +1077,9 @@ export const dictionaries = {
         "Attach PDFs, Office documents, images, or supporting files before saving or submitting.",
       attachmentsInput: "Upload documents or images",
       attachmentsHint: "Up to 10 files, 10 MB per file",
-      attachmentPasteTitle: "Drop files or paste a screenshot",
+      attachmentPasteTitle: "Choose files or drop them here",
       attachmentPasteHint:
-        "Drop files here, or click and press Ctrl+V / Cmd+V after taking a screenshot",
+        "Tap to choose documents or images, or press Ctrl+V / Cmd+V to paste a screenshot",
       attachmentPasteSuccess: "Screenshot added to attachments",
       attachmentDropSuccess: "Files added to attachments",
       selectedAttachments: "Selected files",

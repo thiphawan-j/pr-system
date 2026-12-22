@@ -39,6 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { departments, units } from "@/lib/constants";
 import {
   formatCurrency,
+  formatDate,
   formatFileSize,
   toBangkokDateValue,
 } from "@/lib/format";
@@ -98,7 +99,9 @@ export function PurchaseRequestForm({
   const [validationFailed, setValidationFailed] = useState(false);
   const busy = isPending || router.isPending;
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
+  const attachmentInput = useRef<HTMLInputElement>(null);
   const [isDraggingAttachments, setIsDraggingAttachments] = useState(false);
+  const [activeStep, setActiveStep] = useState(0);
   const [existingAttachments, setExistingAttachments] = useState(
     initialData?.attachments ?? [],
   );
@@ -106,20 +109,20 @@ export function PurchaseRequestForm({
   const { dictionary, locale } = useI18n();
   const ux = locale === "th" ? {
     basics: "1. ข้อมูลพื้นฐาน", items: "2. รายการและไฟล์แนบ", review: "3. ตรวจสอบก่อนส่ง",
-    leave: "มีข้อมูลที่ยังไม่ได้บันทึก ออกจากหน้านี้โดยไม่บันทึกหรือไม่?", dirty: "มีการแก้ไขที่ยังไม่ได้บันทึก",
-    hint: "บันทึกร่างยังไม่ส่งอนุมัติ • ข้อมูลต้องผ่านการตรวจสอบตามกฎเดิม",
-    errors: "ยังบันทึกไม่ได้ กรุณาตรวจช่องที่แจ้งข้อผิดพลาด", reviewTitle: "ตรวจสอบใบขอซื้อก่อนส่ง",
-    reviewHint: "ส่งตามสิทธิ์และสายอนุมัติเดิม การยืนยันนี้ไม่อนุมัติหรือสร้าง PO อัตโนมัติ",
+    steps: "ขั้นตอนการสร้างใบขอซื้อ", step: "ขั้นที่ {number}/3", dirty: "มีการแก้ไขที่ยังไม่ได้บันทึก",
+    hint: "บันทึกร่างเพื่อส่งอนุมัติภายหลัง",
+    errors: "ยังบันทึกไม่ได้ กรุณาตรวจช่องที่แจ้งข้อผิดพลาด", quantityInvalid: "กรุณาระบุจำนวนเต็มมากกว่า 0", reviewTitle: "ตรวจสอบใบขอซื้อก่อนส่ง",
+    reviewHint: "ตรวจสอบข้อมูลก่อนยืนยันส่งใบขอซื้อเข้าสู่สายอนุมัติ",
     confirm: "ยืนยันส่งใบขอซื้อ", back: "กลับไปแก้ไข", unknown: "ยังไม่ระบุราคา", partial: "ยอดรวมเฉพาะรายการที่มีราคา",
-    estimate: "ยอดประมาณการ ไม่ใช่ยอดชำระ PO", attachments: "ไฟล์แนบ", next: "ถัดไป", edit: "แก้ไขข้อมูล",
+    estimate: "ยอดประมาณการของใบขอซื้อ", attachments: "ไฟล์แนบ",
   } : {
     basics: "1. Basic information", items: "2. Items and attachments", review: "3. Review before sending",
-    leave: "You have unsaved changes. Leave this page without saving?", dirty: "Unsaved changes",
-    hint: "Saving a draft does not submit it • Existing validation rules still apply",
-    errors: "Unable to save. Please check the highlighted fields", reviewTitle: "Review purchase request before sending",
-    reviewHint: "The existing permissions and approval process apply. Confirming does not approve the request or create a PO automatically.",
+    steps: "Purchase request steps", step: "Step {number}/3", dirty: "Unsaved changes",
+    hint: "Save a draft to submit for approval later",
+    errors: "Unable to save. Please check the highlighted fields", quantityInvalid: "Enter a whole number greater than 0", reviewTitle: "Review purchase request before sending",
+    reviewHint: "Check the details before sending the purchase request for approval.",
     confirm: "Confirm send request", back: "Back to editing", unknown: "Price not specified", partial: "Subtotal of priced items",
-    estimate: "Estimated amount, not a PO payment total", attachments: "Attachments", next: "Next", edit: "Edit details",
+    estimate: "Estimated purchase request total", attachments: "Attachments",
   };
   const isPurchasingReturnEdit =
     initialData?.status === "NEED_REVISION" ||
@@ -130,6 +133,7 @@ export function PurchaseRequestForm({
     PurchaseRequestFormPayload
   >({
     resolver: zodResolver(purchaseRequestPayloadSchema),
+    shouldFocusError: false,
     defaultValues: initialData
       ? {
           requestDate: toBangkokDateValue(initialData.requestDate),
@@ -182,6 +186,10 @@ export function PurchaseRequestForm({
 
   const watchedReason = useWatch({ control: form.control, name: "reason" });
   const watchedDate = useWatch({ control: form.control, name: "requestDate" });
+  const reviewDate = watchedDate && !Number.isNaN(Date.parse(watchedDate))
+    ? formatDate(watchedDate, locale)
+    : dictionary.common.none;
+  const { errors } = form.formState;
   const hasUnpricedItems = watchedItems.some((item) => item.unitPrice === undefined || item.unitPrice === null || item.unitPrice === "");
   const unsaved = form.formState.isDirty || attachmentFiles.length > 0;
   useEffect(() => {
@@ -251,7 +259,7 @@ export function PurchaseRequestForm({
     ]);
   }
 
-  function handleAttachmentPaste(event: ClipboardEvent<HTMLDivElement>) {
+  function handleAttachmentPaste(event: ClipboardEvent<HTMLButtonElement>) {
     const pastedImages = Array.from(event.clipboardData.files).filter((file) =>
       file.type.startsWith("image/"),
     );
@@ -280,7 +288,7 @@ export function PurchaseRequestForm({
     toast.success(dictionary.purchaseRequests.attachmentPasteSuccess);
   }
 
-  function handleAttachmentDrop(event: DragEvent<HTMLDivElement>) {
+  function handleAttachmentDrop(event: DragEvent<HTMLButtonElement>) {
     event.preventDefault();
     setIsDraggingAttachments(false);
 
@@ -417,37 +425,65 @@ export function PurchaseRequestForm({
 
   return (
     <fieldset data-testid="purchase-request-form" className="min-w-0 space-y-6" disabled={!hydrated || busy || Boolean(deletingAttachmentId)}>
-      <nav aria-label={ux.reviewTitle} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {[ ["pr-form-basics", ux.basics], ["pr-form-items", ux.items], ["pr-form-review", ux.review] ].map(([id, label]) => (
-          <Button key={id} type="button" variant="outline" className="h-auto min-h-11 justify-start whitespace-normal rounded-xl" onClick={() => jumpTo(id)}>{label}</Button>
+      <nav aria-label={ux.steps} className="flex gap-2 sm:grid sm:grid-cols-3">
+        {[ ["pr-form-basics", ux.basics], ["pr-form-items", ux.items], ["pr-form-review", ux.review] ].map(([id, label], index) => (
+          <Button
+            key={id}
+            type="button"
+            variant={activeStep === index ? "secondary" : "outline"}
+            aria-label={label}
+            aria-current={activeStep === index ? "step" : undefined}
+            className={cn("h-auto min-h-11 min-w-11 whitespace-normal rounded-xl sm:justify-start", activeStep === index && "flex-1")}
+            onClick={() => {
+              setActiveStep(index);
+              jumpTo(id);
+            }}
+          >
+            <span className="sm:hidden">{activeStep === index ? interpolate(ux.step, { number: String(index + 1) }) : index + 1}</span>
+            <span className="hidden sm:inline">{label}</span>
+          </Button>
         ))}
       </nav>
       <p className="text-sm text-muted-foreground">{ux.hint}</p>
       {validationFailed ? <div id="pr-form-errors" tabIndex={-1} role="alert" className="scroll-mt-24 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{ux.errors}</div> : null}
-      <Card id="pr-form-basics" tabIndex={-1} className="scroll-mt-24 border-border/70">
+      <Card id="pr-form-basics" tabIndex={-1} onFocus={() => setActiveStep(0)} className="scroll-mt-24 border-border/70">
         <CardHeader>
           <CardTitle>{ux.basics}</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="requestDate">{dictionary.common.documentDate}</Label>
-            <Input id="requestDate" type="date" {...form.register("requestDate")} />
-            {form.formState.errors.requestDate ? (
-              <p className="text-xs text-destructive">
-                {translateMessage(form.formState.errors.requestDate.message, locale)}
+            <Input
+              id="requestDate"
+              type="date"
+              aria-invalid={Boolean(errors.requestDate)}
+              aria-describedby={errors.requestDate ? "requestDate-error" : undefined}
+              {...form.register("requestDate")}
+            />
+            {errors.requestDate ? (
+              <p id="requestDate-error" className="text-xs text-destructive">
+                {translateMessage(errors.requestDate.message, locale)}
               </p>
             ) : null}
           </div>
 
           <div className="space-y-2">
-            <Label>{dictionary.common.department}</Label>
+            <Label htmlFor="department">{dictionary.common.department}</Label>
             <Select
               value={watchedDepartment}
               onValueChange={(value) =>
-                form.setValue("department", value as PurchaseRequestFormValues["department"], { shouldDirty: true })
+                form.setValue("department", value as PurchaseRequestFormValues["department"], {
+                  shouldDirty: true,
+                  shouldValidate: Boolean(errors.department),
+                })
               }
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger
+                id="department"
+                className="w-full"
+                aria-invalid={Boolean(errors.department)}
+                aria-describedby={errors.department ? "department-error" : undefined}
+              >
                 <SelectValue
                   placeholder={dictionary.purchaseRequests.departmentPlaceholder}
                 >
@@ -462,9 +498,9 @@ export function PurchaseRequestForm({
                 ))}
               </SelectContent>
             </Select>
-            {form.formState.errors.department ? (
-              <p className="text-xs text-destructive">
-                {translateMessage(form.formState.errors.department.message, locale)}
+            {errors.department ? (
+              <p id="department-error" className="text-xs text-destructive">
+                {translateMessage(errors.department.message, locale)}
               </p>
             ) : null}
           </div>
@@ -474,25 +510,35 @@ export function PurchaseRequestForm({
             <Textarea
               id="reason"
               rows={4}
+              aria-invalid={Boolean(errors.reason)}
+              aria-describedby={errors.reason ? "reason-error" : undefined}
               placeholder={dictionary.purchaseRequests.reasonPlaceholder}
               {...form.register("reason")}
             />
-            {form.formState.errors.reason ? (
-              <p className="text-xs text-destructive">
-                {translateMessage(form.formState.errors.reason.message, locale)}
+            {errors.reason ? (
+              <p id="reason-error" className="text-xs text-destructive">
+                {translateMessage(errors.reason.message, locale)}
               </p>
             ) : null}
           </div>
 
           <div className="space-y-2">
-            <Label>{dictionary.common.priority}</Label>
+            <Label htmlFor="urgency">{dictionary.common.priority}</Label>
             <Select
               value={watchedUrgency}
               onValueChange={(value) =>
-                form.setValue("urgency", value as PurchaseRequestFormValues["urgency"], { shouldDirty: true })
+                form.setValue("urgency", value as PurchaseRequestFormValues["urgency"], {
+                  shouldDirty: true,
+                  shouldValidate: Boolean(errors.urgency),
+                })
               }
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger
+                id="urgency"
+                className="w-full"
+                aria-invalid={Boolean(errors.urgency)}
+                aria-describedby={errors.urgency ? "urgency-error" : undefined}
+              >
                 <SelectValue
                   placeholder={dictionary.purchaseRequests.priorityPlaceholder}
                 />
@@ -505,16 +551,16 @@ export function PurchaseRequestForm({
                 ))}
               </SelectContent>
             </Select>
-            {form.formState.errors.urgency ? (
-              <p className="text-xs text-destructive">
-                {translateMessage(form.formState.errors.urgency.message, locale)}
+            {errors.urgency ? (
+              <p id="urgency-error" className="text-xs text-destructive">
+                {translateMessage(errors.urgency.message, locale)}
               </p>
             ) : null}
           </div>
         </CardContent>
       </Card>
 
-      <Card id="pr-form-items" tabIndex={-1} className="scroll-mt-24 border-border/70">
+      <Card id="pr-form-items" tabIndex={-1} onFocus={() => setActiveStep(1)} className="scroll-mt-24 border-border/70">
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>{ux.items}</CardTitle>
           <Button
@@ -543,6 +589,7 @@ export function PurchaseRequestForm({
             const amount = quantity * unitPrice;
             const inputId = `${rowIdPrefix}-item-${index}`;
             const rowTitle = `${locale === "th" ? "รายการ" : "Item"} ${index + 1}`;
+            const itemErrors = errors.items?.[index];
 
             return (
               <div
@@ -561,10 +608,16 @@ export function PurchaseRequestForm({
                   </div>
                   <div className="col-span-2 min-w-0 space-y-2 xl:col-span-1">
                     <Label htmlFor={`${inputId}-name`} className="xl:sr-only">{dictionary.purchaseRequests.itemName}</Label>
-                    <Input id={`${inputId}-name`} className="min-w-0" {...form.register(`items.${index}.itemName`, { onChange: () => {
-                      form.setValue(`items.${index}.productId`, null, { shouldDirty: true });
-                      form.setValue(`items.${index}.productConfirmed`, false);
-                    } })} />
+                    <Input
+                      id={`${inputId}-name`}
+                      className="min-w-0"
+                      aria-invalid={Boolean(itemErrors?.itemName)}
+                      aria-describedby={itemErrors?.itemName ? `${inputId}-name-error` : undefined}
+                      {...form.register(`items.${index}.itemName`, { onChange: () => {
+                        form.setValue(`items.${index}.productId`, null, { shouldDirty: true });
+                        form.setValue(`items.${index}.productConfirmed`, false);
+                      } })}
+                    />
                     <ProductSelector name={watchedItems[index]?.itemName ?? ""} value={watchedItems[index]?.productId} disabled={busy}
                       label={initialData?.items.find(item => item.id === watchedItems[index]?.id && item.productId === watchedItems[index]?.productId)?.productCodeSnapshot}
                       onChange={product => {
@@ -572,10 +625,10 @@ export function PurchaseRequestForm({
                         form.setValue(`items.${index}.productConfirmed`, !!product, { shouldDirty: true });
                         form.setValue(`items.${index}.productVersion`, product?.version, { shouldDirty: true });
                       }} />
-                    {form.formState.errors.items?.[index]?.itemName ? (
-                      <p className="text-xs text-destructive">
+                    {itemErrors?.itemName ? (
+                      <p id={`${inputId}-name-error`} className="text-xs text-destructive">
                         {translateMessage(
-                          form.formState.errors.items[index]?.itemName?.message,
+                          itemErrors.itemName.message,
                           locale,
                         )}
                       </p>
@@ -589,11 +642,15 @@ export function PurchaseRequestForm({
                       type="number"
                       min={1}
                       step={1}
+                      aria-invalid={Boolean(itemErrors?.quantity)}
+                      aria-describedby={itemErrors?.quantity ? `${inputId}-quantity-error` : undefined}
                       {...form.register(`items.${index}.quantity`, {
                         valueAsNumber: true,
                       })}
                     />
-                    {form.formState.errors.items?.[index]?.quantity ? <p className="text-xs text-destructive">{translateMessage(form.formState.errors.items[index]?.quantity?.message, locale)}</p> : null}
+                    {itemErrors?.quantity ? (
+                      <p id={`${inputId}-quantity-error`} className="text-xs text-destructive">{ux.quantityInvalid}</p>
+                    ) : null}
                   </div>
 
                   <div className="min-w-0 space-y-2">
@@ -619,9 +676,15 @@ export function PurchaseRequestForm({
                       type="number"
                       min={0}
                       step={0.01}
+                      aria-invalid={Boolean(itemErrors?.unitPrice)}
+                      aria-describedby={itemErrors?.unitPrice ? `${inputId}-price-error` : undefined}
                       {...form.register(`items.${index}.unitPrice`)}
                     />
-                    {form.formState.errors.items?.[index]?.unitPrice ? <p className="text-xs text-destructive">{translateMessage(form.formState.errors.items[index]?.unitPrice?.message, locale)}</p> : null}
+                    {itemErrors?.unitPrice ? (
+                      <p id={`${inputId}-price-error`} className="text-xs text-destructive">
+                        {translateMessage(itemErrors.unitPrice.message, locale)}
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="min-w-0 space-y-2">
@@ -691,7 +754,7 @@ export function PurchaseRequestForm({
         </CardContent>
       </Card>
 
-      <Card className="border-border/70">
+      <Card className="border-border/70" onFocus={() => setActiveStep(1)}>
         <CardHeader className="space-y-2">
           <CardTitle className="flex items-center gap-2">
             <Paperclip className="size-5 text-primary" />
@@ -702,35 +765,28 @@ export function PurchaseRequestForm({
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="attachments">
-              {dictionary.purchaseRequests.attachmentsInput}
-            </Label>
-            <Input
-              id="attachments"
-              type="file"
-              multiple
-              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
-              onChange={(event) => {
-                addAttachmentFiles(event.currentTarget.files);
-                event.currentTarget.value = "";
-              }}
-            />
-            <p className="text-xs text-muted-foreground">
-              {dictionary.purchaseRequests.attachmentsHint}
-            </p>
-          </div>
-
-          <div
-            role="button"
-            tabIndex={0}
+          <input
+            ref={attachmentInput}
+            id="attachments"
+            type="file"
+            hidden
+            multiple
+            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
+            onChange={(event) => {
+              addAttachmentFiles(event.currentTarget.files);
+              event.currentTarget.value = "";
+            }}
+          />
+          <button
+            type="button"
             className={cn(
-              "rounded-2xl border border-dashed border-primary/30 bg-primary/5 px-4 py-5 text-center outline-none transition-colors hover:bg-primary/10 focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/20",
+              "w-full cursor-pointer rounded-2xl border border-dashed border-primary/30 bg-primary/5 px-4 py-5 text-center outline-none transition-colors hover:bg-primary/10 focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50",
               isDraggingAttachments &&
                 "border-primary bg-primary/15 ring-3 ring-primary/20",
             )}
             aria-label={dictionary.purchaseRequests.attachmentPasteTitle}
-            onClick={(event) => event.currentTarget.focus()}
+            aria-describedby="attachments-hint attachments-limit"
+            onClick={() => attachmentInput.current?.click()}
             onPaste={handleAttachmentPaste}
             onDragEnter={(event) => {
               event.preventDefault();
@@ -742,19 +798,22 @@ export function PurchaseRequestForm({
               setIsDraggingAttachments(true);
             }}
             onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
                 setIsDraggingAttachments(false);
               }
             }}
             onDrop={handleAttachmentDrop}
           >
-            <p className="text-sm font-medium">
+            <span className="block text-sm font-medium">
               {dictionary.purchaseRequests.attachmentPasteTitle}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            </span>
+            <span id="attachments-hint" className="mt-1 block text-xs text-muted-foreground">
               {dictionary.purchaseRequests.attachmentPasteHint}
-            </p>
-          </div>
+            </span>
+            <span id="attachments-limit" className="mt-1 block text-xs text-muted-foreground">
+              {dictionary.purchaseRequests.attachmentsHint}
+            </span>
+          </button>
 
           {attachmentFiles.length ? (
             <div className="space-y-2">
@@ -844,7 +903,7 @@ export function PurchaseRequestForm({
       </Card>
 
       {isPurchasingReturnEdit ? (
-        <Card className="border-border/70">
+        <Card className="border-border/70" onFocus={() => setActiveStep(1)}>
           <CardHeader className="space-y-2">
             <CardTitle>
               {dictionary.purchaseRequests.requesterCommentTitle}
@@ -869,10 +928,10 @@ export function PurchaseRequestForm({
         </Card>
       ) : null}
 
-      <Card id="pr-form-review" tabIndex={-1} className="scroll-mt-24 border-primary/20 bg-primary/5">
+      <Card id="pr-form-review" tabIndex={-1} onFocus={() => setActiveStep(2)} className="scroll-mt-24 border-primary/20 bg-primary/5">
         <CardHeader><CardTitle>{ux.review}</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-sm">
-          <p className="break-words"><strong>{session.name}</strong> · {getDepartmentLabel(watchedDepartment, locale)} · {watchedDate}</p>
+          <p className="break-words"><strong>{session.name}</strong> · {getDepartmentLabel(watchedDepartment, locale)} · {reviewDate}</p>
           <p className="whitespace-pre-wrap break-words">{watchedReason}</p>
           <p>{watchedItems.length} {dictionary.purchaseRequests.itemList} · {existingAttachments.length + attachmentFiles.length} {ux.attachments}</p>
           <p className="font-semibold">{hasUnpricedItems ? ux.partial : dictionary.purchaseRequests.grandTotal}: {formatCurrency(grandTotal, locale)}</p>
@@ -880,12 +939,12 @@ export function PurchaseRequestForm({
           <p className="text-muted-foreground">{ux.estimate}</p>
         </CardContent>
       </Card>
-      <div className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-xl border border-border bg-background/95 p-4 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-end">
-        <p className="mr-auto text-xs text-muted-foreground" aria-live="polite">{unsaved ? ux.dirty : ux.hint}</p>
+      <div className="sticky bottom-0 z-10 flex items-center gap-2 rounded-xl border border-border bg-background/95 p-2 shadow-sm backdrop-blur sm:justify-end sm:gap-3 sm:p-4">
+        <p className="sr-only text-xs text-muted-foreground sm:not-sr-only sm:mr-auto" aria-live="polite">{unsaved ? ux.dirty : ux.hint}</p>
         <Button
           type="button"
           variant="outline"
-          className="rounded-xl"
+          className="min-h-11 flex-1 rounded-xl sm:flex-none"
           disabled={busy || Boolean(deletingAttachmentId)}
           loading={busy && pendingIntent === false}
           onClick={() => submit(false)}
@@ -894,7 +953,7 @@ export function PurchaseRequestForm({
         </Button>
         <Button
           type="button"
-          className="rounded-xl"
+          className="min-h-11 flex-1 rounded-xl sm:flex-none"
           disabled={busy || Boolean(deletingAttachmentId)}
           loading={busy && pendingIntent === true}
           onClick={() => void reviewRequest()}
@@ -910,7 +969,7 @@ export function PurchaseRequestForm({
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{ux.reviewTitle}</DialogTitle><DialogDescription>{ux.reviewHint}</DialogDescription></DialogHeader>
           <div className="space-y-3 text-sm">
-            <p>{session.name} · {getDepartmentLabel(watchedDepartment, locale)} · {watchedDate}</p>
+            <p>{session.name} · {getDepartmentLabel(watchedDepartment, locale)} · {reviewDate}</p>
             <p className="whitespace-pre-wrap break-words">{watchedReason}</p>
             {watchedItems.map((item, index) => <div key={index} className="rounded-xl border p-3"><p className="break-words font-medium">{item.itemName}</p><p>{String(item.quantity ?? "")} {item.unit} · {item.unitPrice === undefined || item.unitPrice === "" ? ux.unknown : formatCurrency(Number(item.unitPrice), locale)}</p></div>)}
             <p>{existingAttachments.length + attachmentFiles.length} {ux.attachments}</p>
