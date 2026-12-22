@@ -27,7 +27,7 @@ export function AppShell({ children, session, notifications, unreadNotificationC
         <LayoutGrid className="size-5" aria-hidden="true" />
       </div>
       <div className="hidden sm:block">
-        <p className="text-sm font-semibold">TangThong <span className="font-normal text-muted-foreground">PR</span></p>
+        <p className="text-sm font-semibold">{dictionary.app.name}</p>
         <p className="text-xs text-muted-foreground">{dictionary.app.shortDescription}</p>
       </div>
     </Link>

@@ -83,7 +83,6 @@ export const dictionaries = {
       hidePassword: "ซ่อนรหัสผ่าน",
     },
     auth: {
-      heroBadge: "Purchase Request Management System",
       heroTitle: "จัดการใบขอซื้อแบบครบวงจร ตั้งแต่สร้างเอกสารจนถึงปิดงาน",
       heroDescription:
         "รองรับ workflow อนุมัติ, dashboard สรุปผล, รายงานส่งออก และการใช้งานบนมือถือสำหรับทีมงานทุกบทบาทในองค์กร",
@@ -935,7 +934,6 @@ export const dictionaries = {
       hidePassword: "Hide password",
     },
     auth: {
-      heroBadge: "Purchase Request Management System",
       heroTitle: "Manage purchase requests from creation to completion",
       heroDescription:
         "Approval workflow, dashboard insights, exportable reports, and mobile-friendly tools for every role in your organization.",

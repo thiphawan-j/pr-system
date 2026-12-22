@@ -39,7 +39,7 @@ export default async function LoginPage({
         <section className="hidden space-y-8 lg:block">
           <div className="space-y-4">
             <span className="inline-flex rounded-full border border-primary/20 bg-primary/10 px-4 py-1 text-sm font-medium text-primary">
-              {dictionary.auth.heroBadge}
+              {dictionary.app.name}
             </span>
             <div className="space-y-3">
               <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">
