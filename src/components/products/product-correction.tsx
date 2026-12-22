@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useI18n } from "@/components/i18n/i18n-provider";
+import { formatDateTime } from "@/lib/format";
 export type CatalogProduct = { id: string; code: string; name: string; unit: string; isActive: boolean; version: number; aliases: { id: string; name: string; context: string | null; isActive: boolean }[] };
 type Correction = { expectedVersion?: number; originalName?: string; action: "RENAME" | "DEACTIVATE" | "ALIAS"; aliasId?: string; aliasName?: string };
 export function ProductCorrection({ product, onSaved }: { product: CatalogProduct; onSaved: () => void }) {
@@ -52,7 +53,7 @@ export function ProductAudit({ productId, revision }: { productId: string; revis
   }
   return <div className="space-y-2"><Button type="button" variant="ghost" disabled={busy} onClick={() => void load(1)}>{th ? "ดูประวัติการแก้ไข" : "View correction history"}</Button>{error && <p role="alert">{error}</p>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85dvh] overflow-y-auto"><DialogHeader><DialogTitle>{th ? "ประวัติทะเบียนสินค้า" : "Catalog history"}</DialogTitle><DialogDescription>{th ? "ผู้ดำเนินการ เหตุผล และค่าก่อน/หลังแก้ไข" : "Actor, reason, and before/after values"}</DialogDescription></DialogHeader>
-      {items.length === 0 && <p>{th ? "ยังไม่มีประวัติการแก้ไข" : "No corrections yet"}</p>}{items.map(item => <article key={item.id} className="space-y-2 rounded-lg border p-3 text-sm"><p>{item.action} · {new Date(item.createdAt).toLocaleString(locale)}</p><p>{item.actorName ?? item.actorId}</p><p>{item.reason}</p><p className="break-words">{th ? "ก่อน" : "Before"}: {JSON.stringify(item.before)}</p><p className="break-words">{th ? "หลัง" : "After"}: {JSON.stringify(item.after)}</p></article>)}
+      {items.length === 0 && <p>{th ? "ยังไม่มีประวัติการแก้ไข" : "No corrections yet"}</p>}{items.map(item => <article key={item.id} className="space-y-2 rounded-lg border p-3 text-sm"><p>{item.action} · {formatDateTime(item.createdAt, locale)}</p><p>{item.actorName ?? item.actorId}</p><p>{item.reason}</p><p className="break-words">{th ? "ก่อน" : "Before"}: {JSON.stringify(item.before)}</p><p className="break-words">{th ? "หลัง" : "After"}: {JSON.stringify(item.after)}</p></article>)}
       <div className="flex items-center gap-2"><Button variant="outline" disabled={busy || page <= 1} onClick={() => void load(page - 1)}>{th ? "ก่อนหน้า" : "Previous"}</Button><span>{page}/{pages}</span><Button variant="outline" disabled={busy || page >= pages} onClick={() => void load(page + 1)}>{th ? "ถัดไป" : "Next"}</Button></div>
     </DialogContent></Dialog>
   </div>;

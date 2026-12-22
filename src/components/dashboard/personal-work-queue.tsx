@@ -21,11 +21,11 @@ export function PersonalWorkQueue({ groups, locale }: { groups: Awaited<ReturnTy
   return <section aria-labelledby="personal-work-title" className="space-y-4" data-personal-work-queue>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 id="personal-work-title" className="flex items-center gap-2 text-2xl font-semibold"><ClipboardList className="size-5 text-primary" />{t.title}</h2><p className="mt-1 text-sm text-muted-foreground">{t.hint}</p></div>
-      <Link href="/purchase-requests" className="rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-muted">{t.all}</Link>
+      <Link href="/purchase-requests" className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-muted sm:min-h-0">{t.all}</Link>
     </div>
     <div className="grid gap-4 lg:grid-cols-2">
       {groups.map(group => <div key={group.key} id={`work-group-${group.key}`} data-work-group={group.key} className="min-w-0 scroll-mt-24 rounded-2xl border border-border/70 bg-card p-5">
-        <h3 className="mb-4 flex items-center justify-between gap-3 font-semibold">{t.groups[group.key]}<span className="rounded-full bg-primary/10 px-3 py-1 text-sm text-primary">{formatNumber(group.total, locale)}</span></h3>
+        <h3 className="mb-4 flex items-center justify-between gap-3 font-semibold">{t.groups[group.key]}{group.pageCount > 1 ? <span className="rounded-full bg-primary/10 px-3 py-1 text-sm text-primary">{formatNumber(group.total, locale)}</span> : null}</h3>
         {!group.items.length ? <p className="py-3 text-sm text-muted-foreground">{t.empty}</p> : <ul className="space-y-3">{group.items.map(item => {
           const ItemLink = group.key === "drafts" || group.key === "returned" ? "a" : Link;
           return <li key={item.id}>
@@ -37,9 +37,9 @@ export function PersonalWorkQueue({ groups, locale }: { groups: Awaited<ReturnTy
           </ItemLink>
         </li>; })}</ul>}
         {group.pageCount > 1 ? <nav aria-label={`${t.groups[group.key]} · ${t.page}`} className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-          {group.page > 1 ? <Link rel="prev" href={pageHref(group.key, group.page - 1)} className="rounded-lg px-3 py-2 font-medium text-primary hover:bg-muted">{t.previous}</Link> : <span aria-disabled="true" className="px-3 py-2 text-muted-foreground">{t.previous}</span>}
+          {group.page > 1 ? <Link rel="prev" href={pageHref(group.key, group.page - 1)} className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 font-medium text-primary hover:bg-muted sm:min-h-0">{t.previous}</Link> : <span aria-disabled="true" className="px-3 py-2 text-muted-foreground">{t.previous}</span>}
           <span className="text-xs text-muted-foreground">{t.page} {formatNumber(group.page, locale)} {t.of} {formatNumber(group.pageCount, locale)}</span>
-          {group.page < group.pageCount ? <Link rel="next" href={pageHref(group.key, group.page + 1)} className="rounded-lg px-3 py-2 font-medium text-primary hover:bg-muted">{t.next}</Link> : <span aria-disabled="true" className="px-3 py-2 text-muted-foreground">{t.next}</span>}
+          {group.page < group.pageCount ? <Link rel="next" href={pageHref(group.key, group.page + 1)} className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 font-medium text-primary hover:bg-muted sm:min-h-0">{t.next}</Link> : <span aria-disabled="true" className="px-3 py-2 text-muted-foreground">{t.next}</span>}
         </nav> : null}
         {group.key === "receipts" ? <p className="mt-3 text-xs text-muted-foreground">{t.receiptHint}</p> : null}
       </div>)}

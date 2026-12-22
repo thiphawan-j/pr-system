@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { createRequestViaApi, credentials, signIn, switchUser } from "./support";
+import type { DashboardSummary, PurchaseRequestListPage } from "../../src/lib/types";
+import { authenticate, expectStatus } from "./receipt-support";
+import { createRequestViaApi, credentials, postRequestAction, signIn, switchUser, uniqueValue } from "./support";
 
 const roleGroups = [
   { role: "employee", groups: ["drafts", "returned", "receipts"] },
@@ -41,7 +43,46 @@ test("personal work queue stays inside the mobile viewport", async ({ page }) =>
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, credentials.employee);
   await expect(page.locator("[data-personal-work-queue]")).toBeVisible();
+  const tabs = page.getByRole("tablist", { name: /สรุปจำนวน PR|PR volume summary/i });
+  for (const tab of await tabs.getByRole("tab").all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(await tab.evaluate((element) => Boolean(document.getElementById(element.getAttribute("aria-controls") ?? "")))).toBe(true);
+    await expect(page.getByRole("tabpanel")).toBeVisible();
+    await expect(page.getByRole("tabpanel").locator(".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value").first()).toBeVisible();
+  }
   expect(await page.locator("body").evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("dashboard distinguishes rejected requests from those needing revision", async ({ page }) => {
+  await authenticate(page);
+  const initialResponse = await page.request.get("/api/dashboard");
+  await expectStatus(initialResponse, 200);
+  const initial = await initialResponse.json() as DashboardSummary;
+  const marker = uniqueValue("E2E-DASHBOARD-STATUS");
+  const rejected = await createRequestViaApi(page, { submit: true, reason: `${marker} rejected` });
+  const revision = await createRequestViaApi(page, { submit: true, reason: `${marker} revision` });
+
+  await authenticate(page, credentials.approver);
+  await expectStatus(await postRequestAction(page, rejected.id, "approval", {
+    action: "REJECTED", comment: "Dashboard status regression test",
+  }), 200);
+  await expectStatus(await postRequestAction(page, revision.id, "approval", { action: "APPROVED" }), 200);
+  await authenticate(page, credentials.purchasing);
+  await expectStatus(await postRequestAction(page, revision.id, "status", {
+    action: "REQUEST_REVISION", comment: "Dashboard status regression test",
+  }), 200);
+
+  await authenticate(page);
+  await page.goto("/dashboard");
+  await expect(page.locator('a[href="/purchase-requests?preset=rejected"] [data-slot="card-content"] > p').first()).toHaveText(String(initial.rejectedCount + 1));
+  await expect(page.locator('a[href="/purchase-requests?preset=needs_revision"] [data-slot="card-content"] > p').first()).toHaveText(String(initial.needsRevisionCount + 1));
+  for (const [preset, request] of [["rejected", rejected], ["needs_revision", revision]] as const) {
+    const response = await page.request.get(`/api/purchase-requests?preset=${preset}&query=${encodeURIComponent(marker)}`);
+    await expectStatus(response, 200);
+    const result = await response.json() as PurchaseRequestListPage;
+    expect(result.items.map((item) => item.id)).toEqual([request.id]);
+  }
 });
 
 
