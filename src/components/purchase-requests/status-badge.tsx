@@ -34,7 +34,7 @@ export function StatusBadge({
         "rounded-full border-transparent px-3 py-1 text-xs",
         statusToneClassNames[status],
         isAwaitingReceiptReferences &&
-          "bg-amber-500/15 text-amber-700 ring-amber-500/20 dark:text-amber-300",
+          "bg-amber-500/15 text-amber-800 ring-amber-500/20 dark:text-amber-300",
         className,
       )}
     >

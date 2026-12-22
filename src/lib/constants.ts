@@ -73,20 +73,20 @@ export const statusToneClassNames: Record<PurchaseRequestStatus, string> = {
   DRAFT: "bg-slate-500/15 text-slate-700 ring-slate-400/30 dark:text-slate-100",
   SUBMITTED: "bg-sky-500/15 text-sky-700 ring-sky-500/20 dark:text-sky-300",
   PENDING_APPROVAL:
-    "bg-amber-500/15 text-amber-700 ring-amber-500/20 dark:text-amber-300",
+    "bg-amber-500/15 text-amber-800 ring-amber-500/20 dark:text-amber-300",
   APPROVED:
     "bg-emerald-500/15 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300",
   NEED_REVISION:
     "bg-rose-500/15 text-rose-700 ring-rose-500/20 dark:text-rose-300",
   NEED_CLARIFICATION:
-    "bg-amber-500/15 text-amber-700 ring-amber-500/20 dark:text-amber-300",
+    "bg-amber-500/15 text-amber-800 ring-amber-500/20 dark:text-amber-300",
   REJECTED: "bg-rose-500/15 text-rose-700 ring-rose-500/20 dark:text-rose-300",
   ORDERED:
     "bg-cyan-500/15 text-cyan-700 ring-cyan-500/20 dark:text-cyan-300",
   COMPLETED:
     "bg-violet-500/15 text-violet-700 ring-violet-500/20 dark:text-violet-300",
   CANCEL_REQUESTED:
-    "bg-amber-500/15 text-amber-700 ring-amber-500/20 dark:text-amber-300",
+    "bg-amber-500/15 text-amber-800 ring-amber-500/20 dark:text-amber-300",
   CANCELLED:
     "bg-slate-500/15 text-slate-700 ring-slate-400/30 dark:text-slate-100",
 };
@@ -94,7 +94,7 @@ export const statusToneClassNames: Record<PurchaseRequestStatus, string> = {
 export const priorityToneClassNames: Record<Priority, string> = {
   LOW: "bg-slate-500/10 text-slate-700 dark:text-slate-300",
   NORMAL: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  HIGH: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  HIGH: "bg-amber-500/10 text-amber-800 dark:text-amber-300",
   URGENT: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
 };
 

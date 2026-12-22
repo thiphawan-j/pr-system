@@ -69,7 +69,7 @@
   --muted-foreground: #526680;
   --accent: #dce7f7;
   --accent-foreground: #173a66;
-  --destructive: oklch(0.61 0.2 22.03);
+  --destructive: #a61626;
   --border: #d9e2ee;
   --input: #a9b9cd;
   --ring: #3569ab;
@@ -104,7 +104,7 @@
   --muted-foreground: #a6b7d0;
   --accent: #2c4a70;
   --accent-foreground: #e5efff;
-  --destructive: oklch(0.69 0.18 20.5);
+  --destructive: #ff9da7;
   --border: #3c5475;
   --input: #667f9f;
   --ring: #86b6f3;
@@ -172,4 +172,26 @@
 
 @media print {
   [data-app-activity] { display: none !important; }
+}
+
+@media (max-width: 767px) {
+  [data-slot="button"],
+  [data-variant][data-size],
+  [data-slot="input"],
+  [data-slot="select-trigger"],
+  [data-slot="select-item"],
+  [data-slot="dropdown-menu-item"],
+  select,
+  label:has(> input[type="checkbox"]),
+  [data-slot="tabs-trigger"] {
+    min-height: 44px;
+  }
+
+  [data-variant][data-size^="icon"] {
+    min-width: 44px;
+  }
+
+  [data-slot="tabs-list"] {
+    min-height: 50px;
+  }
 }

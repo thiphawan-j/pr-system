@@ -10,6 +10,11 @@ import { requireSession } from "@/server/auth/session";
 import { getCurrentDictionary } from "@/server/i18n";
 import { listUsersPage } from "@/server/users/user.service";
 
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.admin.usersTitle };
+}
+
 export default async function AdminUsersPage() {
   const [session, dictionary] = await Promise.all([
     requireSession(),
@@ -32,7 +37,7 @@ export default async function AdminUsersPage() {
           <div className="space-y-3">
             <div className="flex w-fit items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-sm font-medium text-primary">
               <ShieldCheck className="size-4" />
-              Admin
+              {dictionary.roles.ADMIN}
             </div>
             <div>
               <h1 className="text-3xl font-semibold tracking-tight">
@@ -56,10 +61,8 @@ export default async function AdminUsersPage() {
         </div>
       </section>
 
-      <UserCreateForm />
-
       <Card className="border-border/70">
-        <CardHeader>
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/15 text-primary">
               <Users className="size-5" />
@@ -71,6 +74,7 @@ export default async function AdminUsersPage() {
               </CardDescription>
             </div>
           </div>
+          <UserCreateForm />
         </CardHeader>
         <CardContent>
           {initialPage.totalCount ? (

@@ -51,14 +51,14 @@ export function SignOutButton() {
       type="button"
       variant="ghost"
       size="sm"
-      className="size-8 rounded-full p-0 sm:h-7 sm:w-auto sm:px-2.5"
+      className="size-11 rounded-full p-0 md:h-7 md:w-auto md:px-2.5"
       aria-label={isPending ? dictionary.auth.signingOut : dictionary.auth.signOut}
       title={isPending ? dictionary.auth.signingOut : dictionary.auth.signOut}
       onClick={handleSignOut}
       loading={isPending}
     >
       {!isPending ? <LogOut /> : null}
-      <span className="hidden sm:inline">
+      <span className="hidden md:inline">
         {isPending ? dictionary.auth.signingOut : dictionary.auth.signOut}
       </span>
     </Button>

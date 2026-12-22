@@ -89,20 +89,20 @@ export const dictionaries = {
         "รองรับ workflow อนุมัติ, dashboard สรุปผล, รายงานส่งออก และการใช้งานบนมือถือสำหรับทีมงานทุกบทบาทในองค์กร",
       featureFastTitle: "อนุมัติไว",
       featureFastDescription:
-        "จาก Draft ไปถึง Purchasing ด้วยสถานะและ timeline ที่ชัดเจน",
+        "ติดตามสถานะได้ชัดเจนตั้งแต่ร่างเอกสารจนถึงจัดซื้อ",
       featureBudgetTitle: "มองเห็นงบชัด",
       featureBudgetDescription:
         "สรุปมูลค่าการขอซื้อรวม พร้อมรายงานรายเดือนและรายแผนก",
       featureAccessTitle: "ควบคุมสิทธิ์",
       featureAccessDescription:
-        "Login ด้วย JWT และ Role Based Access Control ตามโครงสร้างงานจริง",
+        "เข้าถึงข้อมูลและดำเนินงานตามบทบาทหน้าที่",
       loginTitle: "เข้าสู่ระบบ",
       loginDescription:
         "ใช้อีเมล username หรือเบอร์โทร พร้อมรหัสผ่านของบัญชีตัวอย่างหรือบัญชีจริงในองค์กร",
       loginDescriptionProduction:
         "ใช้อีเมล username หรือเบอร์โทร พร้อมรหัสผ่านของบัญชีในองค์กร",
       loginId: "อีเมล / Username / เบอร์โทร",
-      loginIdPlaceholder: "เช่น employee@demo.local, somchai หรือ 0811111111",
+      loginIdPlaceholder: "อีเมล ชื่อผู้ใช้ หรือเบอร์โทร",
       email: "อีเมล",
       password: "รหัสผ่าน",
       signIn: "เข้าสู่ระบบ",
@@ -715,6 +715,7 @@ export const dictionaries = {
       usersDescription:
         "เพิ่มบัญชี login สำหรับพนักงาน ผู้อนุมัติ ฝ่ายจัดซื้อ หรือผู้ดูแลระบบ",
       createUserTitle: "เพิ่มผู้ใช้งานใหม่",
+      addUser: "เพิ่มผู้ใช้",
       createUserDescription:
         "บัญชีที่สร้างจากหน้านี้สามารถเข้าสู่ระบบด้วยอีเมล username หรือเบอร์โทรได้ทันที",
       employeeCode: "รหัสพนักงาน",
@@ -939,14 +940,14 @@ export const dictionaries = {
         "Summarize total request value with monthly and departmental reports.",
       featureAccessTitle: "Role control",
       featureAccessDescription:
-        "JWT login and role-based access control aligned with real team workflows.",
+        "Access information and actions based on your role.",
       loginTitle: "Sign in",
       loginDescription:
         "Use your email, username, or phone number with the account password.",
       loginDescriptionProduction:
         "Use your email, username, or phone number with your organization account password.",
       loginId: "Email / Username / Phone",
-      loginIdPlaceholder: "For example: employee@demo.local, somchai, or 0811111111",
+      loginIdPlaceholder: "Email, username or phone",
       email: "Email",
       password: "Password",
       signIn: "Sign in",
@@ -1561,6 +1562,7 @@ export const dictionaries = {
       usersDescription:
         "Create login accounts for employees, approvers, purchasing, or administrators.",
       createUserTitle: "Add New User",
+      addUser: "Add user",
       createUserDescription:
         "Accounts created here can sign in immediately with email, username, or phone.",
       employeeCode: "Employee code",

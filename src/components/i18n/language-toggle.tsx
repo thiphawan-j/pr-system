@@ -70,7 +70,7 @@ export function LanguageToggle() {
       title={dictionary.languageToggle.title}
       onClick={handleToggle}
     >
-      {!isPending ? <Languages /> : null}
+      {!isPending ? <Languages className="hidden sm:block" /> : null}
       {dictionary.languageToggle.next}
     </Button>
   );

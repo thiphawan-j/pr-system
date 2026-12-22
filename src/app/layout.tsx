@@ -7,7 +7,7 @@ import { getDictionary } from "@/lib/i18n";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PR Flow | Purchase Request Management",
+  title: { default: "PR Flow", template: "%s | PR Flow" },
   description:
     "ระบบจัดการใบขอซื้อพร้อม workflow อนุมัติ / Purchase Request management with approval workflow",
 };

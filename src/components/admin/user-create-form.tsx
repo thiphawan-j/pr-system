@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { useI18n } from "@/components/i18n/i18n-provider";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -44,6 +44,7 @@ const defaultValues = {
 export function UserCreateForm() {
   const router = useRouter();
   const [requestPending, setIsPending] = useState(false);
+  const [open, setOpen] = useState(false);
   const pendingRef = useRef(false);
   const isPending = requestPending || router.isPending;
   const { dictionary, locale } = useI18n();
@@ -85,6 +86,7 @@ export function UserCreateForm() {
 
         toast.success(dictionary.admin.createSuccess);
         form.reset(defaultValues);
+        setOpen(false);
         router.refresh();
       } catch {
         toast.error(dictionary.admin.createError);
@@ -96,21 +98,18 @@ export function UserCreateForm() {
   }
 
   return (
-    <Card className="border-border/70">
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-            <UserPlus className="size-5" />
-          </div>
-          <div>
-            <CardTitle>{dictionary.admin.createUserTitle}</CardTitle>
-            <CardDescription>
-              {dictionary.admin.createUserDescription}
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!isPending) setOpen(nextOpen); }}>
+      <DialogTrigger asChild>
+        <Button type="button" className="w-full sm:w-auto">
+          <UserPlus />
+          {dictionary.admin.addUser}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{dictionary.admin.createUserTitle}</DialogTitle>
+          <DialogDescription>{dictionary.admin.createUserDescription}</DialogDescription>
+        </DialogHeader>
         <form
           className="grid gap-4 md:grid-cols-2"
           onSubmit={form.handleSubmit(onSubmit)}
@@ -217,7 +216,7 @@ export function UserCreateForm() {
           </div>
 
           <div className="space-y-2">
-            <Label>{dictionary.common.department}</Label>
+            <Label htmlFor="create-department">{dictionary.common.department}</Label>
             <Select
               value={selectedDepartment}
               onValueChange={(value) =>
@@ -228,7 +227,7 @@ export function UserCreateForm() {
                 )
               }
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="create-department" className="w-full">
                 <SelectValue placeholder={dictionary.purchaseRequests.departmentPlaceholder}>
                   {getDepartmentLabel(selectedDepartment, locale)}
                 </SelectValue>
@@ -249,7 +248,7 @@ export function UserCreateForm() {
           </div>
 
           <div className="space-y-2">
-            <Label>{dictionary.admin.role}</Label>
+            <Label htmlFor="create-role">{dictionary.admin.role}</Label>
             <Select
               value={selectedRole}
               onValueChange={(value) =>
@@ -258,7 +257,7 @@ export function UserCreateForm() {
                 })
               }
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="create-role" className="w-full">
                 <SelectValue placeholder={dictionary.admin.rolePlaceholder}>
                   {dictionary.roles[selectedRole]}
                 </SelectValue>
@@ -301,7 +300,7 @@ export function UserCreateForm() {
             </Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+      </DialogContent>
+    </Dialog>
   );
 }
