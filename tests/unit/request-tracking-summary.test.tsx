@@ -46,8 +46,9 @@ test("terminal and returned next steps never imply normal ongoing order or recei
 
 test("partial and multiple POs preserve counts, cancellation markers and per-order view permission", () => {
   const output = render({ purchaseOrders: [order("first"), order("restricted", "ISSUED", false), order("cancelled", "CANCELLED")], orderableItemCount: 2 });
-  assert.match(text(output), /Non-cancelled POs: 2 · Cancelled: 1/);
-  assert.match(text(output), /Lines eligible for PO creation in the current state: 2/);
+  assert.match(text(output), /Active POs: 2/);
+  assert.match(text(output), /Cancelled POs: 1/);
+  assert.match(text(output), /Lines awaiting a PO: 2/);
   assert.match(output, /href="\/purchase-orders\/first"/);
   assert.doesNotMatch(output, /href="\/purchase-orders\/restricted"/);
   assert.match(output, /<span>PO-restricted<\/span>/);
@@ -56,7 +57,8 @@ test("partial and multiple POs preserve counts, cancellation markers and per-ord
 
 test("partial receipts count lines instead of summing quantities from mixed units", () => {
   const output = render({ hasPartialReceipt: true, receivingItems: [item("steel", "kg", 11), item("bolts", "pieces", 17), item("closed", "litres", 0, 9)], receipts: [receipt("one", "RECEIVED"), receipt("two", "CLOSE_REMAINDER")] });
-  assert.match(text(output), /Outstanding lines: 2 · Lines with closed remainder: 1/);
+  assert.match(text(output), /Outstanding lines: 2/);
+  assert.match(text(output), /Lines with closed remainder: 1/);
   assert.doesNotMatch(text(output), /28|37|kg|litres|pieces/);
   assert.match(next(output), /Follow up on unplaced items and outstanding receipts/);
   assert.doesNotMatch(next(output), /PR completed|reference confirmation/);
@@ -66,8 +68,9 @@ test("partial receipts count lines instead of summing quantities from mixed unit
 test("settled quantities awaiting references are not described as completed", () => {
   const output = render({ receivedAt: timestamp, receivingItems: [item("closed", "kg", 0, 8)] });
   assert.match(next(output), /Receipt\/quantity settlement recorded; awaiting purchasing reference confirmation/);
-  assert.match(text(output), /Outstanding lines: 0 · Lines with closed remainder: 1/);
-  assert.match(text(output), /Completed: Not recorded/);
+  assert.match(text(output), /Lines with closed remainder: 1/);
+  assert.doesNotMatch(text(output), /Outstanding lines:|Completed:|Not recorded/);
+  assert.match(text(output), /Received\/settled:/);
   assert.doesNotMatch(next(output), /PR completed/);
 });
 
@@ -75,18 +78,40 @@ test("pending PO change takes precedence over receiving follow-up", () => {
   assert.match(next(render({ receivedAt: timestamp, hasPendingPurchaseOrderChange: true })), /Awaiting PO change review before receiving/);
 });
 
-test("legacy orders and unknown dates are explicitly labelled, with stable history anchors", () => {
-  const output = render({ orderedAt: timestamp });
-  assert.match(text(output), /Legacy order recorded without a system PO/);
-  assert.match(text(output), /Recorded approval date: Not recorded/);
+test("external orders retain history anchors when data exists and omit unknown dates and zero counts", () => {
+  const output = render({ submittedAt: timestamp, orderedAt: timestamp });
+  assert.match(text(output), /Externally issued PO recorded/);
+  assert.doesNotMatch(text(output), /Approval date:|Not recorded|Active POs:|Cancelled POs:|Lines awaiting a PO:|Receipt \/ close-remainder records:/);
   for (const target of ["pr-details", "pr-approval-history", "pr-receipt-history"]) assert.match(output, new RegExp(`href="#${target}"`));
   assert.doesNotMatch(output, /<button|<form/);
+});
+
+test("draft tracking hides future stages and missing data", () => {
+  const output = render({ status: "DRAFT" });
+  assert.match(output, /href="#pr-details"/);
+  assert.doesNotMatch(output, /href="#pr-approval-history"|href="#pr-receipt-history"/);
+  assert.doesNotMatch(text(output), /Submitted:|Approval date:|Active POs:|Outstanding lines:|Not recorded|Read-only summary/);
+  assert.equal((output.match(/<section\b/g) ?? []).length, 1);
+});
+
+test("the responsible person's label reflects the current workflow in both languages", () => {
+  const currentApprover = { id: "assignee", name: "Test assignee", email: "assignee@example.test", role: "APPROVER" } as const;
+  assert.match(text(render({ status: "PENDING_APPROVAL", currentApprover })), /Current approver: Test assignee/);
+  assert.match(text(render({ status: "PENDING_APPROVAL", currentApprover }, "th")), /ผู้อนุมัติปัจจุบัน: Test assignee/);
+  const purchasing = { ...currentApprover, role: "PURCHASING" } as const;
+  const output = render({ status: "APPROVED", currentApprover: purchasing, approvedAt: timestamp });
+  assert.match(text(output), /Current assignee: Test assignee/);
+  assert.match(text(output), /Approval date:/);
+  assert.doesNotMatch(text(output), /Current approver:/);
+  assert.match(text(render({ status: "APPROVED", currentApprover: purchasing }, "th")), /ผู้รับผิดชอบปัจจุบัน: Test assignee/);
 });
 
 test("Thai terminal state explicitly labels cancelled details as history", () => {
   assert.match(next(render({ status: "CANCELLED" }, "th")), /เป็นประวัติ ไม่ใช่งานที่ต้องทำต่อ/);
 });
 
-test("unknown orderable count remains unknown instead of claiming zero", () => {
-  assert.match(text(render({ orderableItemCount: undefined })), /Lines eligible for PO creation in the current state: Not recorded/);
+test("unknown orderable count is omitted even when PO data exists", () => {
+  const output = render({ orderableItemCount: undefined, purchaseOrders: [order("first")] });
+  assert.match(text(output), /Active POs: 1/);
+  assert.doesNotMatch(text(output), /Lines awaiting a PO:|Not recorded/);
 });
