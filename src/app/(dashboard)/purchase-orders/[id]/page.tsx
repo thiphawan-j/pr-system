@@ -1,5 +1,7 @@
 import Link from "@/components/loading/navigation-link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ArrowLeft, Ban, Building2, CircleAlert, Download } from "lucide-react";
 
 import { PrintPurchaseOrderButton } from "@/components/purchase-orders/print-purchase-order-button";
@@ -24,15 +26,26 @@ import { isAppError } from "@/server/shared/errors";
 
 import "@/components/purchase-orders/purchase-order-print.css";
 
-export default async function PurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
-  const [session, dictionary, locale] = await Promise.all([
-    requireSession(), getCurrentDictionary(), getCurrentLocale(),
-  ]);
-  const { id } = await params;
+const loadOrder = cache(async (id: string) => {
+  const session = await requireSession();
   const order = await getPurchaseOrderById(id, session).catch((error: unknown) => {
     if (isAppError(error) && (error.statusCode === 403 || error.statusCode === 404)) notFound();
     throw error;
   });
+  return { session, order };
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const [{ order }, dictionary] = await Promise.all([loadOrder(id), getCurrentDictionary()]);
+  return { title: `${dictionary.purchaseOrders.documentTitle} ${order.poNumber}` };
+}
+
+export default async function PurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const [{ session, order }, dictionary, locale] = await Promise.all([
+    loadOrder(id), getCurrentDictionary(), getCurrentLocale(),
+  ]);
   const procurementMoved = poOwnsProcurement();
   const canUseManagement = isPurchasing(session) || order.canReview || order.canWithdraw;
   const managementUrl = canUseManagement ? poManagementUrl(order.id) : null;
