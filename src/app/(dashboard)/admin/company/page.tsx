@@ -6,6 +6,11 @@ import { requireSession } from "@/server/auth/session";
 import { getCompanyProfile } from "@/server/company/company.service";
 import { getCurrentDictionary } from "@/server/i18n";
 
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.companySettings.title };
+}
+
 export default async function CompanySettingsPage() {
   const session = await requireSession();
   if (session.role !== "ADMIN") redirect("/dashboard");

@@ -21,6 +21,8 @@ test("admin can create, edit, reset, disable, and enable a user", async ({ page 
   const initialPassword = "InitialPassw0rd!";
   const resetPassword = "ResetPassw0rd!";
 
+  await page.getByRole("button", { name: /เพิ่มผู้ใช้|add user/i }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await page.locator("#employeeCode").fill(employeeCode);
   await page.locator("#name").fill(`E2E User ${suffix}`);
   await page.locator("#username").fill(username);

@@ -7,6 +7,11 @@ import { requireSession } from "@/server/auth/session";
 import { getCurrentDictionary } from "@/server/i18n";
 import { listSuppliersPage } from "@/server/suppliers/supplier.service";
 
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.suppliers.title };
+}
+
 export default async function SuppliersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [session, dictionary, raw] = await Promise.all([requireSession(), getCurrentDictionary(), searchParams]);
   if (!isPurchasing(session)) redirect("/dashboard");

@@ -14,6 +14,11 @@ import { requireSession } from "@/server/auth/session";
 import { getCurrentDictionary } from "@/server/i18n";
 import { findUserById } from "@/server/users/user.service";
 
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.profile.title };
+}
+
 export default async function ProfilePage() {
   const [session, dictionary] = await Promise.all([
     requireSession(),

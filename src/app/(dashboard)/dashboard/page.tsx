@@ -1,6 +1,6 @@
 import { PersonalWorkQueue } from "@/components/dashboard/personal-work-queue";
 import Link from "@/components/loading/navigation-link";
-import { CheckCircle2, Clock3, ReceiptText, XCircle } from "lucide-react";
+import { Clock3, ReceiptText } from "lucide-react";
 
 import { MonthlySpendChart } from "@/components/dashboard/monthly-spend-chart";
 import { SummaryCard } from "@/components/dashboard/summary-card";
@@ -17,6 +17,11 @@ import {
 } from "@/server/purchase-requests/purchase-request.service";
 
 const pendingPreviewLimit = 5;
+
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.dashboard.eyebrow };
+}
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const queueParams = await searchParams;
@@ -38,6 +43,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const pendingHref = "/purchase-requests?preset=pending";
   const approvedHref = "/purchase-requests?preset=approved";
   const rejectedHref = "/purchase-requests?preset=rejected";
+  const needsRevisionHref = "/purchase-requests?preset=needs_revision";
   const awaitingReceiptHref = "/purchase-requests?preset=awaiting_receipt";
 
   return (
@@ -70,7 +76,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
       <PersonalWorkQueue groups={workQueue} locale={locale} />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <SummaryCard
           title={dictionary.dashboard.pendingTitle}
           value={formatNumber(summary.pendingCount, locale)}
@@ -93,6 +99,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           href={rejectedHref}
         />
         <SummaryCard
+          title={dictionary.dashboard.needsRevisionTitle}
+          value={formatNumber(summary.needsRevisionCount, locale)}
+          subtitle={dictionary.dashboard.needsRevisionSubtitle}
+          accentClassName="from-orange-500/25 via-orange-300/10 to-transparent"
+          href={needsRevisionHref}
+        />
+        <SummaryCard
           title={dictionary.dashboard.awaitingReceiptTitle}
           value={formatNumber(summary.awaitingReceiptCount, locale)}
           subtitle={dictionary.dashboard.awaitingReceiptSubtitle}
@@ -108,7 +121,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>{dictionary.dashboard.urgentTitle}</CardTitle>
             <Button asChild variant="ghost" size="sm">
-              <Link href="/purchase-requests">{dictionary.dashboard.viewAll}</Link>
+              <Link href={pendingHref}>{dictionary.dashboard.viewAll}</Link>
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -138,42 +151,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                 {dictionary.dashboard.emptyPending}
               </div>
             )}
-
-            <div className="grid gap-3 rounded-2xl border border-primary/15 bg-primary/5 p-4 sm:grid-cols-3">
-              <div className="flex items-center gap-3">
-                <Clock3 className="size-4 text-amber-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    {dictionary.statuses.PENDING_APPROVAL}
-                  </p>
-                  <p className="font-semibold">
-                    {formatNumber(summary.pendingCount, locale)}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <CheckCircle2 className="size-4 text-emerald-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    {dictionary.statuses.APPROVED}
-                  </p>
-                  <p className="font-semibold">
-                    {formatNumber(summary.approvedCount, locale)}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <XCircle className="size-4 text-rose-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    {dictionary.statuses.REJECTED}
-                  </p>
-                  <p className="font-semibold">
-                    {formatNumber(summary.rejectedCount, locale)}
-                  </p>
-                </div>
-              </div>
-            </div>
           </CardContent>
         </Card>
       </section>

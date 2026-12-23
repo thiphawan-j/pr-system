@@ -9,6 +9,11 @@ import { listActiveSuppliers } from "@/server/suppliers/supplier.service";
 import { getPurchaseRequestById } from "@/server/purchase-requests/purchase-request.service";
 import { isAppError } from "@/server/shared/errors";
 
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.poCombined.title };
+}
+
 export default async function NewCombinedPurchaseOrderPage({ searchParams }: { searchParams: Promise<{ requestId?: string }> }) {
   const [session, dictionary] = await Promise.all([requireSession(), getCurrentDictionary()]);
   if (!isPurchasing(session)) redirect("/purchase-requests");

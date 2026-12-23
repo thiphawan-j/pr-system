@@ -383,10 +383,12 @@ function buildFilterWhere(
         });
         break;
       case "rejected":
+        andConditions.push({ status: PurchaseRequestStatus.REJECTED });
+        break;
+      case "needs_revision":
         andConditions.push({
           status: {
             in: [
-              PurchaseRequestStatus.REJECTED,
               PurchaseRequestStatus.NEED_REVISION,
               PurchaseRequestStatus.NEED_CLARIFICATION,
             ],
@@ -2387,7 +2389,7 @@ export async function getDashboardSummary(session: SessionUser) {
   const currentMonthStartDate = `${toBangkokMonthValue(new Date())}-01`;
   const monthlyStartDate = addMonthsToDateValue(currentMonthStartDate, -5);
 
-  const [pendingCount, approvedCount, rejectedCount, awaitingReceiptCount, recent] =
+  const [pendingCount, approvedCount, revisionGroups, awaitingReceiptCount, recent] =
     await Promise.all([
       db.purchaseRequest.count({
         where: {
@@ -2408,7 +2410,8 @@ export async function getDashboardSummary(session: SessionUser) {
           },
         },
       }),
-      db.purchaseRequest.count({
+      db.purchaseRequest.groupBy({
+        by: ["status"],
         where: {
           ...visibleWhere,
           status: {
@@ -2419,6 +2422,7 @@ export async function getDashboardSummary(session: SessionUser) {
             ],
           },
         },
+        _count: { _all: true },
       }),
       db.purchaseRequest.count({
         where: {
@@ -2498,10 +2502,16 @@ export async function getDashboardSummary(session: SessionUser) {
     });
   }
 
+  const rejectedCount = revisionGroups.find((group) => group.status === PurchaseRequestStatus.REJECTED)?._count._all ?? 0;
+  const needsRevisionCount = revisionGroups
+    .filter((group) => group.status !== PurchaseRequestStatus.REJECTED)
+    .reduce((total, group) => total + group._count._all, 0);
+
   return {
     pendingCount,
     approvedCount,
     rejectedCount,
+    needsRevisionCount,
     awaitingReceiptCount,
     requestVolumeChart: {
       day,

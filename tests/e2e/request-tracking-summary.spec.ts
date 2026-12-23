@@ -24,8 +24,9 @@ test("tracking overview fits mobile and preserves anchors", async ({ page }) => 
   await page.goto(request.url);
   const summary = page.getByTestId("request-tracking-summary");
   await expect(summary).toBeVisible();
-  await expect(summary.locator("section")).toHaveCount(4);
+  await expect(summary.locator("section")).toHaveCount(1);
+  await expect(summary).not.toContainText(/ยังไม่มีข้อมูล|not recorded/i);
   expect(await page.locator("body").evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(390);
-  await summary.locator('a[href="#pr-receipt-history"]').click();
-  await expect(page.locator("#pr-receipt-history")).toBeInViewport();
+  await summary.locator('a[href="#pr-details"]').click();
+  await expect(page.locator("#pr-details")).toBeInViewport();
 });

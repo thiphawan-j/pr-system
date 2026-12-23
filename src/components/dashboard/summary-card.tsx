@@ -21,13 +21,13 @@ export function SummaryCard({
   const content = (
     <Card
       className={cn(
-        "relative overflow-hidden border-border/70",
+        "relative h-full overflow-hidden border-border/70",
         href &&
           "transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-lg focus-within:border-primary/30",
       )}
     >
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-r ${accentClassName}`}
+        className={`pointer-events-none absolute inset-0 bg-linear-to-r ${accentClassName}`}
       />
       <CardHeader className="relative">
         <CardTitle className="text-sm text-muted-foreground">{title}</CardTitle>

@@ -34,7 +34,7 @@ export function Providers({ children, locale, dictionary }: ProvidersProps) {
       <AppActivityProvider>
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme="system"
           enableSystem
           disableTransitionOnChange
         >

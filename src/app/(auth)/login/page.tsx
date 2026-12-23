@@ -7,6 +7,11 @@ import { getCurrentDictionary } from "@/server/i18n";
 import { getCurrentSession } from "@/server/auth/session";
 import { getLoginDestination } from "@/lib/auth-redirect";
 
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.auth.loginTitle };
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -30,11 +35,11 @@ export default async function LoginPage({
       <div className="absolute top-4 right-4 z-10">
         <LanguageToggle />
       </div>
-      <div className="relative mx-auto grid min-h-screen max-w-7xl items-center gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
-        <section className="space-y-8">
+      <div className="relative mx-auto grid min-h-screen max-w-7xl content-start items-center gap-8 px-4 pt-20 pb-8 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:content-center lg:gap-12 lg:py-10">
+        <section className="hidden space-y-8 lg:block">
           <div className="space-y-4">
             <span className="inline-flex rounded-full border border-primary/20 bg-primary/10 px-4 py-1 text-sm font-medium text-primary">
-              {dictionary.auth.heroBadge}
+              {dictionary.app.name}
             </span>
             <div className="space-y-3">
               <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">
@@ -71,7 +76,7 @@ export default async function LoginPage({
           </div>
         </section>
 
-        <section className="mx-auto w-full max-w-md">
+        <section className="mx-auto w-full max-w-md lg:col-start-2">
           <LoginForm showDemoAccounts={showDemoAccounts} redirectTo={destination} />
         </section>
       </div>

@@ -7,7 +7,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { NextRequest } from "next/server";
 
 import { requireSession } from "@/server/auth/session";
-import { formatCurrency, formatDateTime, formatNumber } from "@/lib/format";
+import { formatCurrency, formatDateTime, formatMonth, formatNumber } from "@/lib/format";
 import { getCurrentDictionary, getCurrentLocale } from "@/server/i18n";
 import { purchaseRequestFiltersSchema } from "@/server/purchase-requests/purchase-request.schemas";
 import { getReportSummary } from "@/server/purchase-requests/purchase-request.service";
@@ -106,7 +106,7 @@ export async function GET(request: NextRequest) {
     drawLine(dictionary.reports.byMonth, { size: 13 });
     summary.byMonth.forEach((item) => {
       drawLine(
-        `${dictionary.reports.month} ${item.month} | ${
+        `${dictionary.reports.month} ${formatMonth(`${item.month}-01`, locale)} | ${
           dictionary.reports.requests
         } ${formatNumber(item.count, locale)} | ${
           dictionary.reports.amount

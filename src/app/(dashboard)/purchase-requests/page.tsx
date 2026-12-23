@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { departments, purchaseRequestListPageSize } from "@/lib/constants";
+import { formatDate } from "@/lib/format";
 import { getDepartmentLabel } from "@/lib/i18n";
 import { priorities } from "@/lib/types";
 import { requireSession } from "@/server/auth/session";
@@ -35,6 +36,11 @@ function toFilterQueryString(filters: ReturnType<typeof purchaseRequestListFilte
   }
 
   return params.toString();
+}
+
+export async function generateMetadata() {
+  const dictionary = await getCurrentDictionary();
+  return { title: dictionary.purchaseRequests.listTitle };
 }
 
 export default async function PurchaseRequestsPage({
@@ -70,9 +76,11 @@ export default async function PurchaseRequestsPage({
         ? dictionary.dashboard.approvedTitle
         : filters.preset === "rejected"
           ? dictionary.dashboard.rejectedTitle
-          : filters.preset === "awaiting_receipt"
-            ? dictionary.dashboard.awaitingReceiptTitle
-            : null;
+          : filters.preset === "needs_revision"
+            ? dictionary.dashboard.needsRevisionTitle
+            : filters.preset === "awaiting_receipt"
+              ? dictionary.dashboard.awaitingReceiptTitle
+              : null;
 
   const initialPage = await listPurchaseRequestsPage(session, filters, {
     page,
@@ -82,7 +90,7 @@ export default async function PurchaseRequestsPage({
   const thai = locale === "th";
   const activeAdvanced = [
     filters.department !== "ALL" ? getDepartmentLabel(filters.department, locale) : null,
-    filters.from || filters.to ? `${dictionary.common.documentDateFrom}: ${filters.from || "…"} / ${dictionary.common.documentDateTo}: ${filters.to || "…"}` : null,
+    filters.from || filters.to ? `${dictionary.common.documentDateFrom}: ${filters.from ? formatDate(filters.from, locale) : "…"} / ${dictionary.common.documentDateTo}: ${filters.to ? formatDate(filters.to, locale) : "…"}` : null,
     filters.urgency !== "ALL" ? `${dictionary.common.priority}: ${dictionary.priorities[filters.urgency]}` : null,
     filters.sort !== "updated_desc" ? dictionary.sortOptions[filters.sort] : null,
   ].filter((value): value is string => value !== null);

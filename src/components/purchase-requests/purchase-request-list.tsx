@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { formatCurrency, formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { getDepartmentLabel, interpolate } from "@/lib/i18n";
 import type {
   PurchaseRequestListItem,
@@ -80,12 +80,22 @@ function canEditDraft(
   );
 }
 
-function ItemNamesSummary({ request }: { request: PurchaseRequestListItem }) {
+function ItemNamesSummary({ request, compact = false }: { request: PurchaseRequestListItem; compact?: boolean }) {
   const { dictionary, locale } = useI18n();
   const remainingCount = Math.max(0, request.itemCount - request.itemNames.length);
 
   if (!request.itemNames.length) {
     return null;
+  }
+
+  if (compact) {
+    const moreCount = Math.max(0, request.itemCount - 1);
+    return (
+      <div className="flex min-w-0 items-center gap-1.5 text-xs" title={request.itemNames.join(", ")}>
+        <span className="min-w-0 truncate">{request.itemNames[0]}</span>
+        {moreCount > 0 ? <span className="shrink-0 text-muted-foreground">{interpolate(dictionary.purchaseRequests.moreItems, { count: formatNumber(moreCount, locale) })}</span> : null}
+      </div>
+    );
   }
 
   return (
@@ -101,7 +111,7 @@ function ItemNamesSummary({ request }: { request: PurchaseRequestListItem }) {
       {remainingCount > 0 ? (
         <Link
           href={`/purchase-requests/${request.id}`}
-          className="inline-block rounded-sm text-xs font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="inline-flex min-h-11 items-center rounded-sm text-xs font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           aria-label={`${dictionary.purchaseRequests.itemList} ${request.prNumber}: ${interpolate(dictionary.purchaseRequests.moreItems, { count: formatNumber(remainingCount, locale) })}`}
         >
           {interpolate(dictionary.purchaseRequests.moreItems, { count: formatNumber(remainingCount, locale) })}
@@ -138,9 +148,18 @@ export function PurchaseRequestList({
         {items.map((request) => (
           <Card key={request.id} className="border-border/70">
             <CardHeader className="space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <CardTitle className="text-base">{request.prNumber}</CardTitle>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <CardTitle className="text-base">
+                    <Link
+                      href={`/purchase-requests/${request.id}`}
+                      data-testid="pr-open-link"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4"
+                    >
+                      {request.prNumber}
+                      <PurchaseRequestOpenIcon loadingLabel={dictionary.common.loadingPage} />
+                    </Link>
+                  </CardTitle>
                   <p className="text-sm text-muted-foreground">
                     {request.requesterName} ·{" "}
                     {getDepartmentLabel(request.requesterDepartment, locale)}
@@ -161,6 +180,10 @@ export function PurchaseRequestList({
             <CardContent className="min-w-0 space-y-3 text-sm">
               <p>{request.reason}</p>
               <ItemNamesSummary request={request} />
+              <div className="flex items-baseline justify-between gap-2 border-t border-border pt-3">
+                <p className="text-muted-foreground">{dictionary.common.totalAmount}</p>
+                <p className="font-semibold tabular-nums">{formatCurrency(request.totalAmount, locale)}</p>
+              </div>
               <div className="grid grid-cols-2 gap-3 text-muted-foreground">
                 <div>
                   <p>{dictionary.common.date}</p>
@@ -175,22 +198,16 @@ export function PurchaseRequestList({
                   </p>
                 </div>
               </div>
-              <div className="flex gap-2">
-                <Button asChild variant="outline" className="flex-1 rounded-xl">
-                  <Link href={`/purchase-requests/${request.id}`} data-testid="pr-open-link">
-                    <PurchaseRequestOpenIcon loadingLabel={dictionary.common.loadingPage} />
-                    {dictionary.common.details}
-                  </Link>
-                </Button>
-                {canEditDraft(request, currentUserId, currentUserRole) ? (
+              {canEditDraft(request, currentUserId, currentUserRole) ? (
+                <div className="flex justify-end">
                   <Button asChild className="rounded-xl">
                     <a href={`/purchase-requests/${request.id}/edit`}>
                       <FilePenLine />
                       {dictionary.common.edit}
                     </a>
                   </Button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         ))}
@@ -205,6 +222,7 @@ export function PurchaseRequestList({
                   <TableHead>{dictionary.purchaseRequests.prNumber}</TableHead>
                   <TableHead>{dictionary.common.requester}</TableHead>
                   <TableHead>{dictionary.common.date}</TableHead>
+                  <TableHead className="text-right">{dictionary.common.totalAmount}</TableHead>
                   <TableHead>{dictionary.common.status}</TableHead>
                   <TableHead>{dictionary.common.priority}</TableHead>
                   <TableHead>{dictionary.common.updatedAt}</TableHead>
@@ -214,15 +232,22 @@ export function PurchaseRequestList({
               <TableBody>
                 {items.map((request) => (
                   <TableRow key={request.id}>
-                    <TableCell className="max-w-xs whitespace-normal">
-                      <div className="min-w-0 max-w-xs space-y-2">
+                    <TableCell className="max-w-xs py-2 whitespace-normal">
+                      <div className="min-w-0 max-w-xs">
                         <div>
-                          <p className="font-medium">{request.prNumber}</p>
+                          <Link
+                            href={`/purchase-requests/${request.id}`}
+                            data-testid="pr-open-link"
+                            className="inline-flex min-h-8 items-center gap-2 rounded-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4"
+                          >
+                            {request.prNumber}
+                            <PurchaseRequestOpenIcon loadingLabel={dictionary.common.loadingPage} />
+                          </Link>
                           <p className="line-clamp-1 text-xs text-muted-foreground wrap-anywhere">
                             {request.reason}
                           </p>
                         </div>
-                        <ItemNamesSummary request={request} />
+                        <ItemNamesSummary request={request} compact />
                       </div>
                     </TableCell>
                     <TableCell>
@@ -234,6 +259,9 @@ export function PurchaseRequestList({
                       </div>
                     </TableCell>
                     <TableCell>{formatDate(request.requestDate, locale)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {formatCurrency(request.totalAmount, locale)}
+                    </TableCell>
                     <TableCell>
                       <StatusBadge
                         status={request.status}
@@ -251,12 +279,6 @@ export function PurchaseRequestList({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
-                        <Button asChild variant="outline" size="sm">
-                          <Link href={`/purchase-requests/${request.id}`} data-testid="pr-open-link">
-                            <PurchaseRequestOpenIcon loadingLabel={dictionary.common.loadingPage} />
-                            {dictionary.common.open}
-                          </Link>
-                        </Button>
                         {canEditDraft(request, currentUserId, currentUserRole) ? (
                           <Button asChild size="sm">
                             <a href={`/purchase-requests/${request.id}/edit`}>

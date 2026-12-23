@@ -43,10 +43,49 @@ test("PR form protects unsaved edits on internal navigation and allows confirmed
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
+test("invalid PR fields announce their errors and focus the error summary", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/purchase-requests/new");
+  await expect(page.locator("#department")).toHaveAccessibleName(/^(แผนก|Department)$/);
+  await expect(page.locator("#urgency")).toHaveAccessibleName(/^(ความเร่งด่วน|Priority)$/);
+  await page.locator("#requestDate").fill("");
+  await page.locator('input[name="items.0.quantity"]').fill("0");
+  await page.locator('input[name="items.0.unitPrice"]').fill("-1");
+  await page.getByRole("button", { name: /^(บันทึกและส่งอนุมัติ|Save and submit)$/i }).click();
+  await expect(page.locator("#pr-form-errors")).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  for (const selector of ["#requestDate", "#reason", 'input[name="items.0.itemName"]', 'input[name="items.0.quantity"]', 'input[name="items.0.unitPrice"]']) {
+    const field = page.locator(selector);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(/\S/);
+  }
+  await expect(page.locator("#department")).toHaveAttribute("aria-invalid", "false");
+});
+
+test("the attachment drop area opens a localized file chooser by click and keyboard", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/purchase-requests/new");
+  const input = page.locator("#attachments");
+  const picker = page.getByRole("button", { name: /เลือกไฟล์หรือลากไฟล์มาวาง|Choose files or drop them here/i });
+  await expect(input).toBeHidden();
+  for (const [index, activate] of [() => picker.click(), () => picker.press("Enter"), () => picker.press("Space")].entries()) {
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), activate()]);
+    const name = `quote-${index}.txt`;
+    await chooser.setFiles({ name, mimeType: "text/plain", buffer: Buffer.from("quote") });
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+  }
+});
+
 test("mobile PR sections retain every field and distinguish a missing price from zero", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.goto("/purchase-requests/new");
+  await expect(page.getByText(/ขั้นที่ 1\/3|Step 1\/3/)).toBeVisible();
+  const save = await page.getByRole("button", { name: /^(บันทึกร่าง|Save draft)$/i }).boundingBox();
+  const submit = await page.getByRole("button", { name: /^(บันทึกและส่งอนุมัติ|Save and submit)$/i }).boundingBox();
+  expect(save?.y).toBe(submit?.y);
+  expect(save?.height).toBeGreaterThanOrEqual(44);
+  expect(submit?.height).toBeGreaterThanOrEqual(44);
   await page.getByRole("button", { name: /2\. รายการและไฟล์แนบ|2\. Items and attachments/i }).click();
   await expect(page.locator('input[name="items.0.itemName"]')).toBeVisible();
   await expect(page.locator('input[name="items.0.description"]')).toBeVisible();

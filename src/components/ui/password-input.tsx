@@ -33,7 +33,7 @@ export function PasswordInput({
       ) : null}
       <Input
         type={isVisible ? "text" : "password"}
-        className={cn(leadingIcon ? "pl-9" : undefined, "pr-10", className)}
+        className={cn(leadingIcon ? "pl-9" : undefined, "pr-12 md:pr-10", className)}
         {...props}
       />
       <Button

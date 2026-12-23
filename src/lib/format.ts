@@ -46,6 +46,12 @@ const getDateFormatter = createLocaleFormatterCache({
   year: "numeric",
 });
 
+const getMonthFormatter = createLocaleFormatterCache({
+  timeZone: appTimeZone,
+  month: "short",
+  year: "numeric",
+});
+
 const getDateTimeFormatter = createLocaleFormatterCache({
   timeZone: appTimeZone,
   day: "2-digit",
@@ -105,6 +111,10 @@ export function formatNumber(value: number, locale: Locale = defaultLocale) {
 
 export function formatDate(value: string | Date, locale: Locale = defaultLocale) {
   return getDateFormatter(locale).format(new Date(value));
+}
+
+export function formatMonth(value: DateInput, locale: Locale = defaultLocale) {
+  return getMonthFormatter(locale).format(toDate(value));
 }
 
 export function formatDateTime(

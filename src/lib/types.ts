@@ -60,6 +60,7 @@ export const purchaseRequestQuickFilters = [
   "pending",
   "approved",
   "rejected",
+  "needs_revision",
   "awaiting_receipt",
 ] as const;
 export type PurchaseRequestQuickFilter =
@@ -476,6 +477,7 @@ export type DashboardSummary = {
   pendingCount: number;
   approvedCount: number;
   rejectedCount: number;
+  needsRevisionCount: number;
   awaitingReceiptCount: number;
   requestVolumeChart: {
     day: Array<{

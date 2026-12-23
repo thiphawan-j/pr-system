@@ -240,7 +240,7 @@ function EditUserDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>{dictionary.common.department}</Label>
+            <Label htmlFor="edit-department">{dictionary.common.department}</Label>
             <Select
               value={selectedDepartment}
               onValueChange={(value) =>
@@ -251,7 +251,7 @@ function EditUserDialog({
                 )
               }
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="edit-department" className="w-full">
                 <SelectValue placeholder={dictionary.purchaseRequests.departmentPlaceholder}>
                   {getDepartmentLabel(selectedDepartment, locale)}
                 </SelectValue>
@@ -272,7 +272,7 @@ function EditUserDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>{dictionary.admin.role}</Label>
+            <Label htmlFor="edit-role">{dictionary.admin.role}</Label>
             <Select
               value={selectedRole}
               onValueChange={(value) =>
@@ -281,7 +281,7 @@ function EditUserDialog({
                 })
               }
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="edit-role" className="w-full">
                 <SelectValue placeholder={dictionary.admin.rolePlaceholder}>
                   {dictionary.roles[selectedRole]}
                 </SelectValue>

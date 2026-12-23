@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { Download } from "lucide-react";
 
 import { PrintPurchaseOrderButton } from "@/components/purchase-orders/print-purchase-order-button";
@@ -14,15 +15,23 @@ import "@/components/purchase-orders/purchase-order-print.css";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const metadata: Metadata = {
-  title: "Purchase order | PR Flow",
-  robots: { index: false, follow: false, nocache: true },
-  referrer: "no-referrer",
-};
+const loadSharedOrder = cache(getSharedPurchaseOrderDocument);
+
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const [{ token }, dictionary, locale] = await Promise.all([params, getCurrentDictionary(), getCurrentLocale()]);
+  const shared = await loadSharedOrder(token, locale).catch(() => null);
+  return {
+    title: shared
+      ? `${dictionary.sharePurchaseOrder.publicTitle} ${shared.poNumber}`
+      : dictionary.sharePurchaseOrder.publicUnavailableTitle,
+    robots: { index: false, follow: false, nocache: true },
+    referrer: "no-referrer",
+  };
+}
 
 export default async function SharedPurchaseOrderPage({ params }: { params: Promise<{ token: string }> }) {
   const [{ token }, dictionary, locale] = await Promise.all([params, getCurrentDictionary(), getCurrentLocale()]);
-  const shared = await getSharedPurchaseOrderDocument(token, locale).catch((error: unknown) => {
+  const shared = await loadSharedOrder(token, locale).catch((error: unknown) => {
     if (isAppError(error) && error.statusCode === 404) notFound();
     console.error("Shared purchase order page failed", { errorType: error instanceof Error ? error.name : typeof error });
     throw new Error("Shared purchase order is unavailable");

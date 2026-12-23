@@ -27,7 +27,7 @@ export function AppShell({ children, session, notifications, unreadNotificationC
         <LayoutGrid className="size-5" aria-hidden="true" />
       </div>
       <div className="hidden sm:block">
-        <p className="text-sm font-semibold">TangThong <span className="font-normal text-muted-foreground">PR</span></p>
+        <p className="text-sm font-semibold">{dictionary.app.name}</p>
         <p className="text-xs text-muted-foreground">{dictionary.app.shortDescription}</p>
       </div>
     </Link>
@@ -44,18 +44,18 @@ export function AppShell({ children, session, notifications, unreadNotificationC
         <div className="border-t border-sidebar-border px-6 py-4 text-xs text-muted-foreground">{dictionary.roles[session.role]}</div>
       </aside>
       <header className="sticky top-0 z-30 border-b border-border/70 bg-card/95 backdrop-blur print:hidden">
-        <div className="mx-auto flex min-h-16 w-full max-w-[1600px] items-center gap-2 px-3 py-3 sm:px-6 lg:px-8">
-          <div className="flex shrink-0 items-center gap-2 lg:hidden">
+        <div className="mx-auto flex min-h-16 w-full max-w-[1600px] items-center gap-1 px-2 py-3 sm:gap-2 sm:px-6 lg:px-8">
+          <div className="flex shrink-0 items-center gap-1 lg:hidden">
             <MobileNav session={session} />
             {brand}
           </div>
           <p className="hidden text-sm font-medium text-muted-foreground lg:block">{dictionary.app.shortDescription}</p>
-          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <NotificationBell notifications={notifications} unreadCount={unreadNotificationCount} />
             <ThemeToggle />
             <LanguageToggle />
             <Link href="/profile" aria-label={dictionary.navigation.profile} title={dictionary.navigation.profile}
-              className="flex shrink-0 items-center gap-2 rounded-full border border-border/70 bg-card p-1 transition-colors hover:bg-muted/40 xl:px-3 xl:py-1.5">
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full border border-border/70 bg-card p-1 md:min-h-0 md:min-w-0 transition-colors hover:bg-muted/40 xl:px-3 xl:py-1.5">
               <Avatar size="sm"><AvatarFallback>{getInitials(session.name)}</AvatarFallback></Avatar>
               <div className="hidden min-w-0 xl:block">
                 <p className="max-w-40 truncate text-xs font-medium">{session.name}</p>
