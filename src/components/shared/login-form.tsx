@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LockKeyhole, UserRound } from "lucide-react";
 import { useAppRouter as useRouter } from "@/components/loading/use-app-router";
-import { startTransition, useRef, useState } from "react";
+import { startTransition, useRef, useState, useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -25,6 +25,12 @@ const defaultValues: LoginFormValues = {
   password: "Passw0rd!",
 };
 
+// Typing before hydration races react-hook-form's default values, so keep the
+// fields disabled until the client has taken over (as the PR form does).
+const subscribeHydration = () => () => {};
+const clientHydrated = () => true;
+const serverHydrated = () => false;
+
 type LoginFormProps = {
   showDemoAccounts?: boolean;
   redirectTo?: string;
@@ -38,6 +44,7 @@ export function LoginForm({
   const [requestPending, setIsPending] = useState(false);
   const pendingRef = useRef(false);
   const isPending = requestPending || router.isPending;
+  const hydrated = useSyncExternalStore(subscribeHydration, clientHydrated, serverHydrated);
   const { dictionary, locale } = useI18n();
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -95,7 +102,8 @@ export function LoginForm({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form method="post" action="/api/auth/login" className="space-y-5" onSubmit={form.handleSubmit(onSubmit)}>
+        <form method="post" action="/api/auth/login" onSubmit={form.handleSubmit(onSubmit)}>
+          <fieldset data-testid="login-form-fields" className="min-w-0 space-y-5" disabled={!hydrated}>
           <div className="space-y-2">
             <Label htmlFor="identifier">{dictionary.auth.loginId}</Label>
             <div className="relative">
@@ -136,6 +144,7 @@ export function LoginForm({
           <Button type="submit" className="w-full rounded-xl py-6" loading={isPending}>
             {isPending ? dictionary.auth.signingIn : dictionary.auth.signIn}
           </Button>
+          </fieldset>
         </form>
 
         {showDemoAccounts ? (
