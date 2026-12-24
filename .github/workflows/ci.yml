@@ -76,6 +76,9 @@ jobs:
       - name: Tracking summary regression tests
         run: node --import tsx --test tests/unit/request-tracking-summary.test.tsx
 
+      - name: Receipt quantity regression tests
+        run: node --import tsx --test tests/unit/receipt-quantity.test.ts
+
       - name: Build
         run: npm run build
 
