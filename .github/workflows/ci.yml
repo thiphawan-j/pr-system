@@ -92,9 +92,19 @@ jobs:
           SEED_DISPOSABLE_DATABASE: pr_management_e2e
         run: npx prisma db seed
 
-      - name: E2E tests
+      # `next dev` restarts itself once its heap passes 80% of the limit, which
+      # a full suite reaches under Next 16 and which aborts the running test.
+      # Each half starts its own dev server, so neither gets near the limit.
+      - name: E2E tests (part 1 of 2)
         env:
           NODE_ENV: development
           SEED_ALLOW_RESET: RESET_DISPOSABLE_DATABASE
           SEED_DISPOSABLE_DATABASE: pr_management_e2e
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=1/2
+
+      - name: E2E tests (part 2 of 2)
+        env:
+          NODE_ENV: development
+          SEED_ALLOW_RESET: RESET_DISPOSABLE_DATABASE
+          SEED_DISPOSABLE_DATABASE: pr_management_e2e
+        run: npm run test:e2e -- --shard=2/2
