@@ -1,9 +1,10 @@
 import { requireSession } from "@/server/auth/session";
+import { deleteSavedAttachmentFiles } from "@/server/attachments/attachment.service";
 import {
-  deleteSavedAttachmentFiles,
-  saveAttachmentFiles,
-} from "@/server/attachments/attachment.service";
-import { parsePurchaseRequestRequest } from "@/server/purchase-requests/purchase-request.request";
+  allSavedPurchaseRequestUploads,
+  parsePurchaseRequestRequest,
+  savePurchaseRequestUploads,
+} from "@/server/purchase-requests/purchase-request.request";
 import {
   deleteDraftPurchaseRequest,
   getPurchaseRequestById,
@@ -30,24 +31,23 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  let savedAttachments: Awaited<ReturnType<typeof saveAttachmentFiles>> = [];
+  let uploads: Awaited<ReturnType<typeof savePurchaseRequestUploads>> | undefined;
 
   try {
     const session = await requireSession();
     const { id } = await context.params;
-    const { payload, files } = await parsePurchaseRequestRequest(request);
-
-    savedAttachments = await saveAttachmentFiles(files);
+    const { payload, files, itemPhotos } = await parsePurchaseRequestRequest(request);
+    uploads = await savePurchaseRequestUploads(files, itemPhotos);
 
     const updatedId = await updatePurchaseRequest(id, session, {
       ...payload,
-      attachments: savedAttachments,
+      ...uploads,
     });
 
     return Response.json({ id: updatedId });
   } catch (error) {
-    if (savedAttachments.length) {
-      await deleteSavedAttachmentFiles(savedAttachments);
+    if (uploads) {
+      await deleteSavedAttachmentFiles(allSavedPurchaseRequestUploads(uploads));
     }
 
     return toErrorResponse(error);

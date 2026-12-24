@@ -3,6 +3,7 @@ import { workQueueFilters, workQueuePage, WORK_QUEUE_PAGE_SIZE, type WorkQueueSe
 import { assertLegacyProcurementWriter, poOwnsProcurement } from "@/server/purchase-orders/procurement-ownership";
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import {
   ApprovalAction,
   NotificationType,
@@ -48,6 +49,8 @@ import {
   listNotificationsForUser,
 } from "@/server/notifications/notification.service";
 import { calculatePurchaseOrderPricing, calculateTaxLine } from "@/lib/purchase-order-tax";
+import { MAX_DOCUMENT_ATTACHMENTS, MAX_ITEM_PHOTOS } from "@/lib/attachment-limits";
+import { MAX_RECEIPT_QUANTITY } from "@/lib/receipt-quantity";
 import { getDb } from "@/server/db";
 import { AppError, invariant } from "@/server/shared/errors";
 import type {
@@ -68,6 +71,50 @@ type PersistedItem = {
   unitPrice: number;
   amount: number;
 };
+
+type PurchaseRequestMediaInput = {
+  attachments?: PurchaseRequestAttachmentInput[];
+  itemPhotos?: ReadonlyMap<number, PurchaseRequestAttachmentInput[]>;
+};
+
+function assertDocumentAttachmentLimit(newCount: number, existingCount = 0) {
+  invariant(newCount === 0 || existingCount + newCount <= MAX_DOCUMENT_ATTACHMENTS,
+    `แนบไฟล์ได้สูงสุด ${MAX_DOCUMENT_ATTACHMENTS} ไฟล์`, 400);
+}
+
+function assertItemPhotoLimits(itemCount: number, photos: PurchaseRequestMediaInput["itemPhotos"], retainedCounts: number[] = []) {
+  for (const [index, files] of photos ?? []) {
+    invariant(Number.isSafeInteger(index) && index >= 0 && index < itemCount, "ข้อมูลรูปสินค้ากับรายการสินค้าไม่ตรงกัน", 400);
+    invariant(files.length + (retainedCounts[index] ?? 0) <= MAX_ITEM_PHOTOS,
+      `แนบรูปสินค้าได้สูงสุด ${MAX_ITEM_PHOTOS} รูปต่อรายการ`, 400);
+  }
+  invariant(retainedCounts.every((count) => count <= MAX_ITEM_PHOTOS),
+    `แนบรูปสินค้าได้สูงสุด ${MAX_ITEM_PHOTOS} รูปต่อรายการ`, 400);
+}
+
+// Nested item creation may give every row the same timestamp. The IDs for a
+// batch with photos therefore retain the input order as a tie-breaker, while
+// remaining opaque and unique outside that batch.
+function allocatePhotoItemIds(itemCount: number, hasPhotos: boolean) {
+  if (!hasPhotos) return new Map<number, string>();
+  const prefix = randomUUID();
+  return new Map(Array.from({ length: itemCount }, (_, index) => [index, `${prefix}-${String(index).padStart(8, "0")}`]));
+}
+
+async function insertItemPhotos(
+  transaction: Prisma.TransactionClient,
+  purchaseRequestId: string,
+  uploadedById: string,
+  photos: PurchaseRequestMediaInput["itemPhotos"],
+  photoItemIds: ReadonlyMap<number, string>,
+) {
+  const data = [...(photos ?? [])].flatMap(([index, files]) => {
+    const purchaseRequestItemId = photoItemIds.get(index);
+    invariant(purchaseRequestItemId, "ข้อมูลรูปสินค้ากับรายการสินค้าไม่ตรงกัน", 400);
+    return files.map((file) => ({ ...file, purchaseRequestId, purchaseRequestItemId, uploadedById }));
+  });
+  if (data.length) await transaction.purchaseRequestAttachment.createMany({ data });
+}
 
 const purchaseRequestInclude = {
   requester: true,
@@ -155,11 +202,54 @@ function receiptLineSource(item: ReturnType<typeof receivingRows>[number]) {
   return { itemId: item.sourceItemId, purchaseOrderItemId: item.purchaseOrderItemId };
 }
 
+type ReceivingBalance = Pick<Prisma.PurchaseRequestItemGetPayload<object>, "quantity" | "receivedQuantity" | "closedQuantity">;
+
+function remainingReceivingQuantity(item: ReceivingBalance) {
+  return Prisma.Decimal.max(0, new Prisma.Decimal(item.quantity).minus(item.receivedQuantity).minus(item.closedQuantity));
+}
+
+function isReceivingSettled(item: ReceivingBalance) {
+  return item.receivedQuantity.plus(item.closedQuantity).gte(item.quantity);
+}
+
+function receivingBalanceDto(item: ReceivingBalance) {
+  return {
+    receivedQuantity: decimalToNumber(item.receivedQuantity),
+    closedQuantity: decimalToNumber(item.closedQuantity),
+    remainingQuantity: decimalToNumber(remainingReceivingQuantity(item)),
+    overReceivedQuantity: decimalToNumber(Prisma.Decimal.max(0, item.receivedQuantity.minus(item.quantity))),
+  };
+}
+
+function validatedReceiptQuantity(value: number) {
+  const quantity = new Prisma.Decimal(value);
+  invariant(quantity.isFinite() && quantity.gt(0) && quantity.decimalPlaces() <= 3, "จำนวนต้องมากกว่า 0 และมีทศนิยมไม่เกิน 3 ตำแหน่ง", 400);
+  invariant(quantity.lte(MAX_RECEIPT_QUANTITY), "จำนวนรับสินค้ามากเกินขอบเขตที่รองรับ", 400);
+  return quantity;
+}
+
+function resolveReceivedMeasurement(entry: ReceiptEntryInput["items"][number], quantity: Prisma.Decimal, unit: string | null) {
+  const receivedUnit = entry.receivedUnit?.trim() ?? unit;
+  if (entry.receivedUnit !== undefined) {
+    invariant(receivedUnit, "กรุณาระบุหน่วยรับสินค้า", 400);
+    invariant(receivedUnit.length <= 50, "หน่วยรับสินค้าต้องไม่เกิน 50 ตัวอักษร", 400);
+  }
+  const receivedQuantity = entry.receivedQuantity === undefined
+    ? quantity
+    : validatedReceiptQuantity(entry.receivedQuantity);
+  if (unit && receivedUnit !== unit) {
+    invariant(entry.receivedQuantity !== undefined, "กรุณาระบุจำนวนที่รับจริงเมื่อหน่วยรับสินค้าแตกต่างจากหน่วยสั่งซื้อ", 400);
+  } else {
+    invariant(receivedQuantity.equals(quantity), "จำนวนที่รับจริงและจำนวนเทียบเท่าหน่วยสั่งซื้อต้องเท่ากันเมื่อใช้หน่วยเดียวกัน", 400);
+  }
+  return { receivedQuantity, receivedUnit };
+}
+
 async function incrementReceivingQuantity(
   transaction: Prisma.TransactionClient,
   item: ReturnType<typeof receivingRows>[number],
   field: "receivedQuantity" | "closedQuantity",
-  quantity: number,
+  quantity: Prisma.Decimal,
 ) {
   const data = { [field]: { increment: quantity } };
   if (item.purchaseOrderItemId) {
@@ -489,17 +579,14 @@ function toDetail(
   const hasPendingChange = activeOrders.some((order) => order.changes.length > 0);
   const canOrderItem = (item: typeof request.items[number]) => !hasPendingChange
     && (request.status === "APPROVED" || request.status === "ORDERED" && request.purchaseOrders.length > 0)
-    && !orderedSourceIds.has(item.id) && item.receivedQuantity === 0 && item.closedQuantity === 0;
+    && !orderedSourceIds.has(item.id) && item.receivedQuantity.isZero() && item.closedQuantity.isZero();
   const receivingItems = receivingRows(request).map((item) => ({
     id: item.id,
     itemName: item.itemName,
     description: item.description ?? undefined,
     supplierName: item.supplierName ?? undefined,
     quantity: item.quantity,
-    receivedQuantity: item.receivedQuantity,
-    closedQuantity: item.closedQuantity,
-    remainingQuantity: Math.max(0, item.quantity - item.receivedQuantity - item.closedQuantity),
-    overReceivedQuantity: Math.max(0, item.receivedQuantity - item.quantity),
+    ...receivingBalanceDto(item),
     unit: item.unit ?? undefined,
     unitPrice: item.unitPrice === null ? undefined : decimalToNumber(item.unitPrice),
     amount: decimalToNumber(item.amount),
@@ -574,7 +661,12 @@ function toDetail(
       items: receipt.items.map((item) => ({
         itemId: item.itemId ?? item.purchaseOrderItemId!,
         itemName: item.purchaseOrderItem?.itemName ?? item.item!.itemName,
-        quantity: item.quantity,
+        quantity: decimalToNumber(item.quantity),
+        unit: item.unit,
+        ...(receipt.action === "RECEIVED" ? {
+          receivedQuantity: decimalToNumber(item.receivedQuantity ?? item.quantity),
+          receivedUnit: item.receivedUnit ?? item.unit,
+        } : {}),
       })),
     })),
     completedAt: request.completedAt ? toBangkokIsoString(request.completedAt) : null,
@@ -611,10 +703,7 @@ function toDetail(
       description: item.description ?? undefined,
       supplierName: item.supplierName ?? undefined,
       quantity: item.quantity,
-      receivedQuantity: item.receivedQuantity,
-      closedQuantity: item.closedQuantity,
-      remainingQuantity: Math.max(0, item.quantity - item.receivedQuantity - item.closedQuantity),
-      overReceivedQuantity: Math.max(0, item.receivedQuantity - item.quantity),
+      ...receivingBalanceDto(item),
       unit: item.unit ?? undefined,
       unitPrice:
         item.unitPrice === null
@@ -630,6 +719,7 @@ function toDetail(
     })),
     attachments: request.attachments.map((attachment) => ({
       id: attachment.id,
+      itemId: attachment.purchaseRequestItemId,
       originalName: attachment.originalName,
       storedName: attachment.storedName,
       mimeType: attachment.mimeType,
@@ -1103,10 +1193,15 @@ export async function createPurchaseRequest(
     items: PurchaseRequestItemInput[];
     submit: boolean;
     requesterComment?: string;
-    attachments?: PurchaseRequestAttachmentInput[];
-  },
+  } & PurchaseRequestMediaInput,
 ) {
   const db = getDb();
+  assertDocumentAttachmentLimit(input.attachments?.length ?? 0);
+  assertItemPhotoLimits(input.items.length, input.itemPhotos);
+  if (input.itemPhotos?.size) {
+    invariant(input.items.every((item) => item.id === undefined), "ไม่พบรายการสินค้าใน PR นี้", 400);
+  }
+  const photoItemIds = allocatePhotoItemIds(input.items.length, Boolean(input.itemPhotos?.size));
   const normalizedItems = toPersistedItems(input.items);
   const totalAmount = calculateTotal(normalizedItems);
   const requestDate = toUtcStartOfDayFromDateValue(input.requestDate);
@@ -1120,7 +1215,7 @@ export async function createPurchaseRequest(
 
   const request = await db.$transaction(async (transaction) => {
     const links = await resolveConfirmedProductLinks(transaction, input.items, session.id);
-    return transaction.purchaseRequest.create({
+    const created = await transaction.purchaseRequest.create({
     data: {
       prNumber,
       requestDate,
@@ -1135,7 +1230,9 @@ export async function createPurchaseRequest(
       submittedAt: input.submit ? new Date() : null,
       totalAmount,
       items: {
-        create: normalizedItems.map((item, index) => ({ ...item, ...links[index] })),
+        create: normalizedItems.map((item, index) => ({
+          ...item, ...links[index], id: photoItemIds.get(index),
+        })),
       },
       attachments: input.attachments?.length
         ? {
@@ -1156,10 +1253,16 @@ export async function createPurchaseRequest(
       },
     },
     });
+    await insertItemPhotos(transaction, created.id, session.id, input.itemPhotos, photoItemIds);
+    return created;
   });
 
   if (currentApprover) {
-    await notifySubmission(request.id, request.prNumber, session.name, currentApprover.id);
+    try {
+      await notifySubmission(request.id, request.prNumber, session.name, currentApprover.id);
+    } catch (error) {
+      console.error("[purchase-request-submission-notification]", error);
+    }
   }
 
   return request.id;
@@ -1176,13 +1279,12 @@ export async function updatePurchaseRequest(
     items: PurchaseRequestItemInput[];
     submit: boolean;
     requesterComment?: string;
-    attachments?: PurchaseRequestAttachmentInput[];
-  },
+  } & PurchaseRequestMediaInput,
 ) {
   const db = getDb();
   const existing = await db.purchaseRequest.findUnique({
     where: { id },
-    include: { items: true },
+    include: { items: { include: { photos: { select: { id: true, storagePath: true } } } } },
   });
 
   if (!existing) {
@@ -1190,6 +1292,16 @@ export async function updatePurchaseRequest(
   }
 
   assertEditableDraft(session, existing);
+
+  const existingItemsById = new Map(existing.items.map((item) => [item.id, item]));
+  const retainedItemIds = input.items.flatMap((item) => item.id === undefined ? [] : [item.id]);
+  invariant(new Set(retainedItemIds).size === retainedItemIds.length, "รายการสินค้าซ้ำกัน", 400);
+  invariant(retainedItemIds.every((itemId) => existingItemsById.has(itemId)), "ไม่พบรายการสินค้าใน PR นี้", 400);
+  const retainedPhotos = input.items.map((item) => item.id ? existingItemsById.get(item.id)?.photos ?? [] : []);
+  const retainedPhotoCounts = retainedPhotos.map((photos) => photos.length);
+  const photoItemIds = allocatePhotoItemIds(input.items.length, Boolean(input.itemPhotos?.size) || retainedPhotoCounts.some((count) => count > 0));
+  const retainedItemIdSet = new Set(retainedItemIds);
+  const removedPhotos = existing.items.filter((item) => !retainedItemIdSet.has(item.id)).flatMap((item) => item.photos);
 
   // Existing snapshots belong to the document, never refresh them from the catalog.
   const preserved = input.items.map((item) => {
@@ -1245,6 +1357,7 @@ export async function updatePurchaseRequest(
       : []),
   ];
 
+  const claimedUpdatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
   await db.$transaction(async (transaction) => {
     const links = await resolveConfirmedProductLinks(transaction, input.items.map((item, index) => preserved[index] ? {} : item), session.id);
     const claimed = await transaction.purchaseRequest.updateMany({
@@ -1254,7 +1367,7 @@ export async function updatePurchaseRequest(
         updatedAt: existing.updatedAt,
       },
       data: {
-        updatedAt: new Date(),
+        updatedAt: claimedUpdatedAt,
       },
     });
 
@@ -1263,6 +1376,16 @@ export async function updatePurchaseRequest(
       "สถานะเอกสารมีการเปลี่ยนแปลง กรุณาลองใหม่อีกครั้ง",
       409,
     );
+    assertItemPhotoLimits(input.items.length, input.itemPhotos, retainedPhotoCounts);
+    // The compare-and-swap claim serializes this count check with attachment
+    // deletion and another draft update. Legacy documents over the new limit
+    // may still be edited as long as no more documents are added.
+    if (input.attachments?.length) {
+      const documentCount = await transaction.purchaseRequestAttachment.count({
+        where: { purchaseRequestId: id, purchaseRequestItemId: null },
+      });
+      assertDocumentAttachmentLimit(input.attachments.length, documentCount);
+    }
 
     invariant(await transaction.purchaseOrder.count({ where: { status: "ISSUED", purchaseRequests: { some: { id } } } }) === 0,
       "PR ที่มี PO ใช้งานอยู่ไม่สามารถเปลี่ยนรายการผ่านหน้า PR ได้", 409);
@@ -1274,14 +1397,11 @@ export async function updatePurchaseRequest(
       where: { sourcePurchaseRequestId: id, purchaseOrder: { status: "CANCELLED" } },
       data: { purchaseRequestItemId: null },
     });
-    await transaction.purchaseRequestItem.deleteMany({
-      where: { purchaseRequestId: id },
-    });
-
     await transaction.purchaseRequest.update({
       where: { id },
       data: {
         requestDate: toUtcStartOfDayFromDateValue(input.requestDate),
+        updatedAt: claimedUpdatedAt,
         department: input.department,
         reason: input.reason,
         urgency: input.urgency,
@@ -1293,12 +1413,28 @@ export async function updatePurchaseRequest(
         submittedAt: input.submit ? existing.submittedAt ?? new Date() : existing.submittedAt,
         status: nextStatus,
         items: {
-          create: normalizedItems.map((item, index) => ({ ...item, ...(preserved[index] ?? links[index]) })),
+          create: normalizedItems.map((item, index) => ({
+            ...item, ...(preserved[index] ?? links[index]), id: photoItemIds.get(index),
+          })),
         },
         approvals: {
           create: approvalHistory,
         },
       },
+    });
+
+    // New rows exist before moving their retained file references. Deleting
+    // old rows afterwards cascades only the photos of removed line items.
+    for (const [index, photos] of retainedPhotos.entries()) {
+      if (!photos.length) continue;
+      const moved = await transaction.purchaseRequestAttachment.updateMany({
+        where: { purchaseRequestId: id, purchaseRequestItemId: input.items[index]!.id, id: { in: photos.map((photo) => photo.id) } },
+        data: { purchaseRequestItemId: photoItemIds.get(index)! },
+      });
+      invariant(moved.count === photos.length, "ข้อมูลรูปสินค้ากับรายการสินค้าไม่ตรงกัน", 409);
+    }
+    await transaction.purchaseRequestItem.deleteMany({
+      where: { purchaseRequestId: id, id: { in: existing.items.map((item) => item.id) } },
     });
 
     if (input.attachments?.length) {
@@ -1310,10 +1446,17 @@ export async function updatePurchaseRequest(
         })),
       });
     }
+    await insertItemPhotos(transaction, id, session.id, input.itemPhotos, photoItemIds);
   });
 
+  await deleteSavedAttachmentFiles(removedPhotos);
+
   if (nextApproverId && input.submit) {
-    await notifySubmission(existing.id, existing.prNumber, session.name, nextApproverId);
+    try {
+      await notifySubmission(existing.id, existing.prNumber, session.name, nextApproverId);
+    } catch (error) {
+      console.error("[purchase-request-submission-notification]", error);
+    }
   }
 
   return existing.id;
@@ -1895,8 +2038,8 @@ export async function closePurchaseRequest(
     await assertNoPendingPurchaseOrderChanges(transaction, id);
 
     const remainingItems = settlementRows(request).flatMap((item) => {
-      const quantity = Math.max(0, item.quantity - item.receivedQuantity - item.closedQuantity);
-      return quantity > 0 ? [{ ...item, quantity }] : [];
+      const quantity = remainingReceivingQuantity(item);
+      return quantity.gt(0) ? [{ item, quantity }] : [];
     });
     const comment = remainingItems.length > 0
       ? "ปิดงาน โดยปิดยอดค้างรับที่เหลือทั้งหมด"
@@ -1919,8 +2062,8 @@ export async function closePurchaseRequest(
       },
     });
     invariant(updated.count === 1, "ข้อมูลการรับสินค้ามีการเปลี่ยนแปลง กรุณาโหลดข้อมูลใหม่", 409);
-    for (const item of remainingItems) {
-      await incrementReceivingQuantity(transaction, item, "closedQuantity", item.quantity);
+    for (const { item, quantity } of remainingItems) {
+      await incrementReceivingQuantity(transaction, item, "closedQuantity", quantity);
     }
     if (remainingItems.length > 0) {
       await transaction.purchaseRequestReceipt.create({
@@ -1930,7 +2073,9 @@ export async function closePurchaseRequest(
           action: "CLOSE_REMAINDER",
           receivedDate: toUtcStartOfDayFromDateValue(toBangkokDateValue(now)),
           comment,
-          items: { create: remainingItems.map((item) => ({ ...receiptLineSource(item), quantity: item.quantity })) },
+          items: { create: remainingItems.map(({ item, quantity }) => ({
+            ...receiptLineSource(item), quantity, unit: item.unit?.trim() || null,
+          })) },
         },
       });
     }
@@ -1940,7 +2085,7 @@ export async function closePurchaseRequest(
         approverId: session.id,
         action: ApprovalAction.COMPLETED,
         stepLabel: "ปิดงานออเดอร์",
-        comment: [comment, remainingItems.map((item) => `${item.itemName}: ${item.quantity}`).join(", ")].filter(Boolean).join(" | "),
+        comment: [comment, remainingItems.map(({ item, quantity }) => `${item.itemName}: ${quantity}`).join(", ")].filter(Boolean).join(" | "),
       },
     });
     return { prNumber: request.prNumber, requesterId: request.requesterId };
@@ -1983,7 +2128,9 @@ export async function recordPurchaseRequestReceipt(
     if (isClosing) {
       invariant(isPurchasing(session), "เฉพาะฝ่ายจัดซื้อหรือผู้ดูแลระบบเท่านั้นที่ปิดยอดค้างรับได้", 403);
       invariant(input.comment && input.comment.trim().length >= 5, "กรุณาระบุเหตุผลการปิดยอดค้างรับอย่างน้อย 5 ตัวอักษร", 400);
-      invariant(items.some((item) => item.receivedQuantity > 0), "กรุณาบันทึกรับสินค้าบางส่วนก่อนปิดยอดค้างรับ", 400);
+      invariant(items.some((item) => item.receivedQuantity.gt(0)), "กรุณาบันทึกรับสินค้าบางส่วนก่อนปิดยอดค้างรับ", 400);
+      invariant(input.items.every((entry) => entry.receivedQuantity === undefined && entry.receivedUnit === undefined),
+        "ไม่สามารถระบุจำนวนหรือหน่วยรับสินค้าสำหรับการปิดยอดค้างรับได้", 400);
     } else {
       invariant(input.receivedDate, "กรุณาระบุวันที่รับของ", 400);
     }
@@ -1996,26 +2143,34 @@ export async function recordPurchaseRequestReceipt(
     const resolvedIds = input.items.map((entry) => itemById.get(entry.itemId)?.id).filter(Boolean);
     invariant(new Set(resolvedIds).size === resolvedIds.length, "รายการสินค้าซ้ำกัน", 400);
     let hasOverReceipt = false;
-    for (const entry of input.items) {
+    const receiptItems = input.items.map((entry) => {
       const item = itemById.get(entry.itemId);
       invariant(item, "ไม่พบรายการสินค้าใน PR นี้", 400);
-      invariant(Number.isInteger(entry.quantity) && entry.quantity > 0, "จำนวนต้องเป็นจำนวนเต็มที่มากกว่า 0", 400);
-      const remaining = Math.max(0, item.quantity - item.receivedQuantity - item.closedQuantity);
+      const quantity = validatedReceiptQuantity(entry.quantity);
+      // Ordered-unit balances stay tied to the approved PR/PO. Record any
+      // different receiving unit and measured quantity alongside the explicit
+      // equivalent quantity used for settlement.
+      const unit = item.unit?.trim() || null;
+      const receivedMeasurement = isClosing ? { receivedQuantity: null, receivedUnit: null }
+        : resolveReceivedMeasurement(entry, quantity, unit);
+      const remaining = remainingReceivingQuantity(item);
       if (isClosing) {
-        invariant(entry.quantity <= remaining, "จำนวนปิดยอดต้องไม่เกินยอดค้างรับ", 400);
-        item.closedQuantity += entry.quantity;
+        invariant(quantity.lte(remaining), "จำนวนปิดยอดต้องไม่เกินยอดค้างรับ", 400);
+        item.closedQuantity = item.closedQuantity.plus(quantity);
       } else {
-        invariant(item.closedQuantity === 0 || entry.quantity <= remaining, "ไม่สามารถรับสินค้าในส่วนที่ปิดยอดแล้วได้", 400);
-        invariant(item.receivedQuantity + entry.quantity <= 2147483647, "จำนวนรับสินค้ามากเกินขอบเขตที่รองรับ", 400);
-        item.receivedQuantity += entry.quantity;
-        hasOverReceipt ||= item.receivedQuantity > item.quantity;
+        invariant(item.closedQuantity.isZero() || quantity.lte(remaining), "ไม่สามารถรับสินค้าในส่วนที่ปิดยอดแล้วได้", 400);
+        const nextReceived = item.receivedQuantity.plus(quantity);
+        invariant(nextReceived.lte(MAX_RECEIPT_QUANTITY), "จำนวนรับสินค้ามากเกินขอบเขตที่รองรับ", 400);
+        item.receivedQuantity = nextReceived;
+        hasOverReceipt ||= item.receivedQuantity.gt(item.quantity);
       }
-    }
+      return { item, quantity, unit, ...receivedMeasurement };
+    });
     if (hasOverReceipt) {
       invariant(input.overReceiptReason && input.overReceiptReason.trim().length >= 5, "กรุณาระบุเหตุผลการรับเกินอย่างน้อย 5 ตัวอักษร", 400);
     }
     const allSettled = [...items, ...(!isClosing ? unissuedRows(request) : [])]
-      .every((item) => item.receivedQuantity + item.closedQuantity >= item.quantity);
+      .every(isReceivingSettled);
     const eventDate = toUtcStartOfDayFromDateValue(input.receivedDate ?? toBangkokDateValue(new Date()));
     // Closing an undelivered balance must not change the actual goods-received
     // date to the day Purchasing closed that balance.
@@ -2033,8 +2188,8 @@ export async function recordPurchaseRequestReceipt(
       },
     });
     invariant(updated.count === 1, "ข้อมูลการรับสินค้ามีการเปลี่ยนแปลง กรุณาโหลดข้อมูลใหม่", 409);
-    for (const entry of input.items) {
-      await incrementReceivingQuantity(transaction, itemById.get(entry.itemId)!, isClosing ? "closedQuantity" : "receivedQuantity", entry.quantity);
+    for (const { item, quantity } of receiptItems) {
+      await incrementReceivingQuantity(transaction, item, isClosing ? "closedQuantity" : "receivedQuantity", quantity);
     }
     const created = await transaction.purchaseRequestReceipt.create({
       data: {
@@ -2046,10 +2201,18 @@ export async function recordPurchaseRequestReceipt(
         overReceiptReason: hasOverReceipt ? input.overReceiptReason?.trim() : null,
         receiptNumber: !isClosing ? input.receiptNumber?.trim() || null : null,
         taxInvoiceNumber: !isClosing ? input.taxInvoiceNumber?.trim() || null : null,
-        items: { create: input.items.map((entry) => ({ ...receiptLineSource(itemById.get(entry.itemId)!), quantity: entry.quantity })) },
+        items: { create: receiptItems.map(({ item, quantity, unit, receivedQuantity, receivedUnit }) => ({
+          ...receiptLineSource(item), quantity, unit, receivedQuantity, receivedUnit,
+        })) },
       },
     });
-    const quantities = input.items.map((entry) => `${itemById.get(entry.itemId)!.itemName}: ${entry.quantity}`).join(", ");
+    const quantities = receiptItems.map(({ item, quantity, unit, receivedQuantity, receivedUnit }) => {
+      const ordered = `${quantity}${unit ? ` ${unit}` : ""}`;
+      if (!receivedQuantity) return `${item.itemName}: ${ordered}`;
+      const actual = `${receivedQuantity}${receivedUnit ? ` ${receivedUnit}` : ""}`;
+      const equivalent = unit && receivedUnit !== unit ? ` (${ordered})` : "";
+      return `${item.itemName}: ${actual}${equivalent}`;
+    }).join(", ");
     await transaction.approval.create({
       data: {
         purchaseRequestId: id,
@@ -2135,7 +2298,7 @@ export async function progressPurchaseRequest(
   // submit explicit item quantities and a version through the receipts route.
   if (input.action === "RECEIVED") {
     const items = receivingRows(request)
-      .map((item) => ({ itemId: item.id, quantity: Math.max(0, item.quantity - item.receivedQuantity - item.closedQuantity) }))
+      .map((item) => ({ itemId: item.id, quantity: decimalToNumber(remainingReceivingQuantity(item)) }))
       .filter((item) => item.quantity > 0);
     invariant(items.length > 0, "ไม่มีจำนวนค้างรับ กรุณาใช้หน้ารับสินค้าเพื่อบันทึกรับเกิน", 400);
     await recordPurchaseRequestReceipt(id, session, {
@@ -2292,7 +2455,7 @@ export async function updateReceiptReferences(
     "PR ต้องยืนยันรับของก่อนจึงจะบันทึกเลขเอกสารได้",
     400,
   );
-  invariant(settlementRows(request).every((item) => item.receivedQuantity + item.closedQuantity >= item.quantity), "ยังมียอดค้างรับ กรุณารับสินค้าหรือปิดยอดค้างรับให้ครบก่อนปิดงาน", 400);
+  invariant(settlementRows(request).every(isReceivingSettled), "ยังมียอดค้างรับ กรุณารับสินค้าหรือปิดยอดค้างรับให้ครบก่อนปิดงาน", 400);
   invariant(request.receipts.slice(0, -1).every((receipt) => receipt.receiptNumber || receipt.taxInvoiceNumber), "กรุณาบันทึกเลขเอกสารของการรับสินค้าแต่ละรอบให้ครบก่อนปิดงาน", 400);
   invariant(
     input.receiptNumber || input.taxInvoiceNumber,

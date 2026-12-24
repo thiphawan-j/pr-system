@@ -203,6 +203,124 @@ test("all receipt rounds need documents and Purchasing can update each round", a
   expect(afterUnchangedFinalization.receipts).toEqual(revised.receipts);
 });
 
+test("actual receiving units and three-decimal equivalents preserve ordered-unit balances", async ({ page }) => {
+  await authenticate(page);
+  let request = await createOrderedRequest(page, [2]);
+  const itemId = request.items[0]!.id;
+
+  // A different receiving unit must come with both quantities. The old
+  // receipt quantity is always the equivalent in the ordered unit.
+  for (const entry of [
+    { itemId, quantity: 0.5, receivedUnit: "กล่อง" },
+    { itemId, quantity: 0.5, receivedQuantity: 0.1251, receivedUnit: "กล่อง" },
+    { itemId, quantity: 0.5, receivedQuantity: 0.125, receivedUnit: "ชิ้น" },
+    { itemId, quantity: 0.5, receivedQuantity: 0.5, receivedUnit: "   " },
+  ]) {
+    await expectStatus(await receive(page, request, [entry]), 400);
+  }
+  request = await getRequest(page, request.id);
+  expect(request.receipts).toHaveLength(0);
+
+  await expectStatus(await receive(page, request, [{
+    itemId,
+    quantity: 0.5,
+    receivedQuantity: 0.125,
+    receivedUnit: "กล่อง",
+  }]), 200);
+
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ unit: "ชิ้น", quantity: 2, receivedQuantity: 0.5, remainingQuantity: 1.5 });
+  expect(request.receipts[0]!.items[0]).toMatchObject({
+    itemId, quantity: 0.5, unit: "ชิ้น", receivedQuantity: 0.125, receivedUnit: "กล่อง",
+  });
+
+  // Legacy clients can still send just an ordered-unit quantity.
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 0.333 }]), 200);
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ receivedQuantity: 0.833, remainingQuantity: 1.167 });
+  expect(request.receipts).toContainEqual(expect.objectContaining({
+    items: [expect.objectContaining({ itemId, quantity: 0.333, unit: "ชิ้น", receivedQuantity: 0.333, receivedUnit: "ชิ้น" })],
+  }));
+
+  await authenticate(page, credentials.purchasing);
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 0.167, receivedQuantity: 1, receivedUnit: "กล่อง" }], {
+    action: "CLOSE_REMAINDER", comment: "Closure cannot contain actual receiving measurements",
+  }), 400);
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 0.167 }], {
+    action: "CLOSE_REMAINDER", comment: "Close the fractional undelivered balance",
+  }), 200);
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ receivedQuantity: 0.833, closedQuantity: 0.167, remainingQuantity: 1 });
+
+  await authenticate(page, credentials.employee);
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 1.001 }]), 400);
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 1, receivedQuantity: 4, receivedUnit: "ซอง" }]), 200);
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ receivedQuantity: 1.833, closedQuantity: 0.167, remainingQuantity: 0 });
+  expect(request.receivedAt).toBe(receivedDate);
+  expect(request.receipts).toHaveLength(4);
+});
+
+test("receiving 89.975 of 90 tonnes leaves exactly 0.025 tonnes and permits closing that balance", async ({ page }) => {
+  await authenticate(page);
+  let request = await createOrderedRequest(page, [90], "ตัน");
+  const itemId = request.items[0]!.id;
+  const originalTotal = request.totalAmount;
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 89.975 }]), 200);
+  request = await getRequest(page, request.id);
+  expect(request.receivedAt).toBeNull();
+  expect(request.totalAmount).toBe(originalTotal);
+  expect(request.receivingItems[0]).toMatchObject({
+    quantity: 90, unit: "ตัน", receivedQuantity: 89.975, closedQuantity: 0, remainingQuantity: 0.025, overReceivedQuantity: 0,
+  });
+  expect(request.receipts[0]!.items[0]).toMatchObject({
+    itemId, quantity: 89.975, unit: "ตัน", receivedQuantity: 89.975, receivedUnit: "ตัน",
+  });
+
+  await authenticate(page, credentials.purchasing);
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 0.025 }], {
+    action: "CLOSE_REMAINDER",
+    comment: "The remaining 25 kilograms will not be delivered",
+  }), 200);
+  request = await getRequest(page, request.id);
+  expect(request.receivingItems[0]).toMatchObject({
+    receivedQuantity: 89.975, closedQuantity: 0.025, remainingQuantity: 0, overReceivedQuantity: 0,
+  });
+  expect(request.receivedAt).toBe(receivedDate);
+  expect(request.receipts[1]!.items[0]).toMatchObject({ itemId, quantity: 0.025, unit: "ตัน" });
+});
+
+test("receiving 89,975 kilograms against 90 tonnes records both units and settles the last 25 kilograms exactly", async ({ page }) => {
+  await authenticate(page);
+  let request = await createOrderedRequest(page, [90], "ตัน");
+  const itemId = request.items[0]!.id;
+  const originalTotal = request.totalAmount;
+  await expectStatus(await receive(page, request, [{
+    itemId, quantity: 89.975, receivedQuantity: 89_975, receivedUnit: "kg",
+  }]), 200);
+  request = await getRequest(page, request.id);
+  expect(request.receivedAt).toBeNull();
+  expect(request.receivingItems[0]).toMatchObject({
+    quantity: 90, unit: "ตัน", receivedQuantity: 89.975, closedQuantity: 0, remainingQuantity: 0.025, overReceivedQuantity: 0,
+  });
+  expect(request.receipts[0]!.items[0]).toMatchObject({
+    itemId, quantity: 89.975, unit: "ตัน", receivedQuantity: 89_975, receivedUnit: "kg",
+  });
+
+  await expectStatus(await receive(page, request, [{
+    itemId, quantity: 0.025, receivedQuantity: 25, receivedUnit: "kg",
+  }]), 200);
+  request = await getRequest(page, request.id);
+  expect(request.receivingItems[0]).toMatchObject({
+    quantity: 90, receivedQuantity: 90, closedQuantity: 0, remainingQuantity: 0, overReceivedQuantity: 0,
+  });
+  expect(request.receivedAt).toBe(receivedDate);
+  expect(request.totalAmount).toBe(originalTotal);
+  expect(request.receipts[1]!.items[0]).toMatchObject({
+    itemId, quantity: 0.025, unit: "ตัน", receivedQuantity: 25, receivedUnit: "kg",
+  });
+});
+
 test("overreceipts need a reason even after the ordered quantity is fully received", async ({
   page,
 }) => {
@@ -408,7 +526,7 @@ test("receipt validation rejects invalid quantities and unrelated or repeated it
     { ...validPayload, items: [] },
     { ...validPayload, items: [{ itemId, quantity: 0 }] },
     { ...validPayload, items: [{ itemId, quantity: -1 }] },
-    { ...validPayload, items: [{ itemId, quantity: 1.5 }] },
+    { ...validPayload, items: [{ itemId, quantity: 1.0001 }] },
     { ...validPayload, items: [{ itemId: otherDetail.items[0]!.id, quantity: 1 }] },
     {
       ...validPayload,

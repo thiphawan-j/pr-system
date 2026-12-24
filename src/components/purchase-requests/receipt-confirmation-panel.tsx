@@ -12,8 +12,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { units } from "@/lib/constants";
 import { formatNumber, toBangkokDateValue } from "@/lib/format";
-import { getUnitLabel, translateMessage } from "@/lib/i18n";
+import { getUnitLabel, interpolate, translateMessage } from "@/lib/i18n";
+import {
+  MAX_RECEIPT_QUANTITY,
+  isReceiptQuantity,
+  receiptQuantityFromUnits,
+  receiptQuantityUnits,
+  suggestMetricReceiptEquivalent,
+} from "@/lib/receipt-quantity";
 import type { PurchaseRequestDetail } from "@/lib/types";
 
 type ReceiptConfirmationPanelProps = {
@@ -34,6 +42,10 @@ export function ReceiptConfirmationPanel({
   const [quantities, setQuantities] = useState<Record<string, string>>(() =>
     Object.fromEntries(items.map((item) => [item.id, String(item.remainingQuantity)])),
   );
+  const [receivingUnits, setReceivingUnits] = useState<Record<string, string>>(() =>
+    Object.fromEntries(items.map((item) => [item.id, item.unit ?? ""])),
+  );
+  const [equivalentQuantities, setEquivalentQuantities] = useState<Record<string, string>>({});
   const [comment, setComment] = useState("");
   const [overReceiptReason, setOverReceiptReason] = useState("");
   const [receiptNumber, setReceiptNumber] = useState("");
@@ -50,28 +62,67 @@ export function ReceiptConfirmationPanel({
   const [closeError, setCloseError] = useState<string | null>(null);
   const { dictionary, locale } = useI18n();
   const labels = dictionary.receiptWorkflow;
-  const overReceived = items.some(
-    (item) => Number(quantities[item.id] || 0) > 0 &&
-      Number(quantities[item.id] || 0) + item.receivedQuantity > item.quantity,
-  );
+  const receiptEntries = items.map((item) => {
+    const receivedQuantity = Number(quantities[item.id] || 0);
+    const orderedUnit = item.unit?.trim() ?? "";
+    const receivedUnit = (receivingUnits[item.id] ?? "").trim();
+    const needsEquivalent = Boolean(orderedUnit && receivedUnit && orderedUnit !== receivedUnit);
+    const metricSuggestion = needsEquivalent ? suggestMetricReceiptEquivalent(receivedQuantity, receivedUnit, orderedUnit) : null;
+    const quantity = needsEquivalent && receivedQuantity !== 0
+      ? Number(equivalentQuantities[item.id] || 0)
+      : receivedQuantity;
+    return { item, quantity, receivedQuantity, receivedUnit, orderedUnit, needsEquivalent, metricSuggestion };
+  });
+  const overReceived = receiptEntries.some(({ item, quantity, receivedQuantity }) => {
+    return isReceiptQuantity(receivedQuantity) && isReceiptQuantity(quantity) && quantity > 0 &&
+      receiptQuantityUnits(quantity) + receiptQuantityUnits(item.receivedQuantity) > receiptQuantityUnits(item.quantity);
+  });
   const outstandingItems = items.filter((item) => item.remainingQuantity > 0);
+
+  function updateEquivalentQuantity(itemId: string, quantity: number, receivedUnit: string, orderedUnit: string) {
+    const suggested = suggestMetricReceiptEquivalent(quantity, receivedUnit, orderedUnit);
+    setEquivalentQuantities((current) => ({
+      ...current,
+      [itemId]: suggested !== null && suggested > 0 ? String(suggested) : "",
+    }));
+  }
 
   function submitReceipt(action: "RECEIVED" | "CLOSE_REMAINDER") {
     if (pendingRef.current || busy) return;
     const isClosure = action === "CLOSE_REMAINDER";
-    const selectedQuantities = isClosure ? closeQuantities : quantities;
     const setCurrentError = isClosure ? setCloseError : setError;
-    const nextItems = items.map((item) => ({
-      itemId: item.id,
-      quantity: Number(selectedQuantities[item.id] || 0),
-    }));
+    const nextItems = isClosure ? items.map((item) => ({
+      item,
+      quantity: Number(closeQuantities[item.id] || 0),
+    })) : receiptEntries;
 
-    if (nextItems.some((item) => !Number.isSafeInteger(item.quantity) || item.quantity < 0)) {
+    if (nextItems.some((entry) => entry.quantity > MAX_RECEIPT_QUANTITY) ||
+      (!isClosure && receiptEntries.some((entry) => entry.receivedQuantity > MAX_RECEIPT_QUANTITY))) {
+      setCurrentError(labels.quantityLimit);
+      return;
+    }
+    if (nextItems.some((entry) => !isReceiptQuantity(entry.quantity)) ||
+      (!isClosure && receiptEntries.some((entry) => !isReceiptQuantity(entry.receivedQuantity)))) {
       setCurrentError(labels.invalidQuantity);
       return;
     }
-    if (nextItems.some((entry) => entry.quantity > 2147483647 ||
-      (!isClosure && entry.quantity + items.find((item) => item.id === entry.itemId)!.receivedQuantity > 2147483647))) {
+    if (!isClosure) {
+      const receivedEntries = receiptEntries.filter((entry) => entry.receivedQuantity > 0);
+      if (receivedEntries.some((entry) => entry.orderedUnit && !entry.receivedUnit)) {
+        setCurrentError(labels.receivingUnitRequired);
+        return;
+      }
+      if (receivedEntries.some((entry) => entry.receivedUnit !== entry.orderedUnit && entry.receivedUnit.length > 50)) {
+        setCurrentError(labels.receivingUnitLimit);
+        return;
+      }
+      if (receivedEntries.some((entry) => entry.needsEquivalent && entry.quantity <= 0)) {
+        setCurrentError(labels.equivalentQuantityRequired);
+        return;
+      }
+    }
+    if (!isClosure && nextItems.some(({ item, quantity }) =>
+      receiptQuantityUnits(quantity) + receiptQuantityUnits(item.receivedQuantity) > receiptQuantityUnits(MAX_RECEIPT_QUANTITY))) {
       setCurrentError(labels.quantityLimit);
       return;
     }
@@ -80,7 +131,7 @@ export function ReceiptConfirmationPanel({
       return;
     }
     if (isClosure) {
-      if (nextItems.some((entry) => entry.quantity > items.find((item) => item.id === entry.itemId)!.remainingQuantity)) {
+      if (nextItems.some(({ item, quantity }) => receiptQuantityUnits(quantity) > receiptQuantityUnits(item.remainingQuantity))) {
         setCurrentError(labels.closeQuantityExceeded);
         return;
       }
@@ -93,10 +144,8 @@ export function ReceiptConfirmationPanel({
         setCurrentError(translateMessage("กรุณาระบุวันที่รับของ", locale) ?? dictionary.approval.updateError);
         return;
       }
-      if (nextItems.some((entry) => {
-        const item = items.find((candidate) => candidate.id === entry.itemId)!;
-        return item.closedQuantity > 0 && entry.quantity > item.remainingQuantity;
-      })) {
+      if (nextItems.some(({ item, quantity }) => item.closedQuantity > 0 &&
+        receiptQuantityUnits(quantity) > receiptQuantityUnits(item.remainingQuantity))) {
         setCurrentError(labels.closedQuantityLocked);
         return;
       }
@@ -113,13 +162,23 @@ export function ReceiptConfirmationPanel({
     startTransition(async () => {
       let saved = false;
       try {
+        const payloadItems = isClosure
+          ? nextItems.filter((entry) => entry.quantity > 0).map(({ item, quantity }) => ({ itemId: item.id, quantity }))
+          : receiptEntries.filter((entry) => entry.receivedQuantity > 0).map(({ item, quantity, receivedQuantity, receivedUnit }) => ({
+              itemId: item.id,
+              quantity,
+              receivedQuantity,
+              // Older order unit labels may exceed the current limit. Let the server use
+              // the original unit for an unchanged legacy label.
+              receivedUnit: receivedUnit && receivedUnit.length <= 50 ? receivedUnit : undefined,
+            }));
         const response = await fetch(`/api/purchase-requests/${requestId}/receipts`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action,
             expectedVersion,
-            items: nextItems.filter((item) => item.quantity > 0),
+            items: payloadItems,
             receivedDate: isClosure ? undefined : receivedDate,
             comment: isClosure ? closeReason : comment,
             overReceiptReason: !isClosure && overReceived ? overReceiptReason : undefined,
@@ -158,9 +217,12 @@ export function ReceiptConfirmationPanel({
             <Label htmlFor="received-date">{dictionary.common.receivedDate}</Label>
             <Input id="received-date" type="date" required disabled={busy} value={receivedDate} onChange={(event) => setReceivedDate(event.target.value)} />
           </div>
+          <datalist id="receipt-unit-options">
+            {units.map((unit) => <option key={unit} value={unit}>{getUnitLabel(unit, locale)}</option>)}
+          </datalist>
           <div className="space-y-3">
-            {items.map((item) => (
-              <div key={item.id} className="grid min-w-0 gap-4 rounded-xl border border-border/70 bg-muted/20 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)] sm:items-center">
+            {receiptEntries.map(({ item, receivedQuantity, receivedUnit, orderedUnit, needsEquivalent, metricSuggestion }) => (
+              <div key={item.id} className="grid min-w-0 gap-4 rounded-xl border border-border/70 bg-muted/20 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,24rem)] sm:items-start">
                 <div className="min-w-0 space-y-1.5">
                   <p className="font-medium [overflow-wrap:anywhere]">{item.itemName}</p>
                   <p className="text-xs leading-5 text-muted-foreground">
@@ -168,9 +230,71 @@ export function ReceiptConfirmationPanel({
                     {item.unit ? ` ${getUnitLabel(item.unit, locale)}` : ""}
                   </p>
                 </div>
-                <div className="min-w-0 space-y-2">
-                  <Label className="block leading-5 [overflow-wrap:anywhere]" htmlFor={`receipt-quantity-${item.id}`}>{labels.receiveNow} · {item.itemName}</Label>
-                  <Input id={`receipt-quantity-${item.id}`} type="number" min="0" max={2147483647 - item.receivedQuantity} step="1" disabled={busy} value={quantities[item.id] ?? "0"} onChange={(event) => setQuantities((current) => ({ ...current, [item.id]: event.target.value }))} />
+                <div className="grid min-w-0 grid-cols-2 items-end gap-3">
+                  <div className="min-w-0 space-y-2">
+                    <Label className="block leading-5 [overflow-wrap:anywhere]" htmlFor={`receipt-quantity-${item.id}`}>{labels.receiveNow}</Label>
+                    <Input
+                      id={`receipt-quantity-${item.id}`}
+                      aria-label={`${labels.receiveNow} · ${item.itemName}`}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      max={needsEquivalent ? MAX_RECEIPT_QUANTITY : receiptQuantityFromUnits(receiptQuantityUnits(MAX_RECEIPT_QUANTITY) - receiptQuantityUnits(item.receivedQuantity))}
+                      step="0.001"
+                      disabled={busy}
+                      value={quantities[item.id] ?? "0"}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setQuantities((current) => ({ ...current, [item.id]: value }));
+                        updateEquivalentQuantity(item.id, Number(value), receivedUnit, orderedUnit);
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <Label className="block leading-5 [overflow-wrap:anywhere]" htmlFor={`receipt-unit-${item.id}`}>{labels.receivingUnit}</Label>
+                    <Input
+                      id={`receipt-unit-${item.id}`}
+                      aria-label={`${labels.receivingUnit} · ${item.itemName}`}
+                      list="receipt-unit-options"
+                      maxLength={50}
+                      required={Boolean(orderedUnit) && receivedQuantity > 0}
+                      disabled={busy}
+                      value={receivingUnits[item.id] ?? ""}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setReceivingUnits((current) => ({ ...current, [item.id]: value }));
+                        if (value.trim() !== receivedUnit) {
+                          updateEquivalentQuantity(item.id, receivedQuantity, value.trim(), orderedUnit);
+                        }
+                      }}
+                    />
+                  </div>
+                  {needsEquivalent && receivedQuantity > 0 ? (
+                    <div className="col-span-2 min-w-0 space-y-2">
+                      <Label className="block leading-5 [overflow-wrap:anywhere]" htmlFor={`receipt-equivalent-quantity-${item.id}`}>
+                        {labels.equivalentQuantity} ({getUnitLabel(orderedUnit, locale)})
+                      </Label>
+                      <Input
+                        id={`receipt-equivalent-quantity-${item.id}`}
+                        aria-label={`${labels.equivalentQuantity} · ${item.itemName} · ${getUnitLabel(orderedUnit, locale)}`}
+                        aria-describedby={`receipt-equivalent-hint-${item.id}`}
+                        type="number"
+                        inputMode="decimal"
+                        min="0.001"
+                        max={receiptQuantityFromUnits(receiptQuantityUnits(MAX_RECEIPT_QUANTITY) - receiptQuantityUnits(item.receivedQuantity))}
+                        step="0.001"
+                        required
+                        disabled={busy}
+                        value={equivalentQuantities[item.id] ?? ""}
+                        onChange={(event) => setEquivalentQuantities((current) => ({ ...current, [item.id]: event.target.value }))}
+                      />
+                      <p id={`receipt-equivalent-hint-${item.id}`} className="text-xs text-muted-foreground">
+                        {metricSuggestion !== null
+                          ? labels.metricEquivalentHint
+                          : interpolate(labels.equivalentQuantityHint, { unit: getUnitLabel(orderedUnit, locale) })}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ))}
@@ -223,9 +347,9 @@ export function ReceiptConfirmationPanel({
               <div key={item.id} className="grid min-w-0 gap-3 rounded-xl border border-border/70 bg-muted/20 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)] sm:items-center">
                 <div className="min-w-0 space-y-1.5">
                   <Label className="block leading-5 [overflow-wrap:anywhere]" htmlFor={`close-quantity-${item.id}`}>{labels.closeQuantity} · {item.itemName}</Label>
-                  <p className="text-xs text-muted-foreground">{labels.remaining}: {formatNumber(item.remainingQuantity, locale)}</p>
+                  <p className="text-xs text-muted-foreground">{labels.remaining}: {formatNumber(item.remainingQuantity, locale)}{item.unit ? ` ${getUnitLabel(item.unit, locale)}` : ""}</p>
                 </div>
-                <Input id={`close-quantity-${item.id}`} type="number" min="0" max={item.remainingQuantity} step="1" disabled={busy} value={closeQuantities[item.id] ?? "0"} onChange={(event) => setCloseQuantities((current) => ({ ...current, [item.id]: event.target.value }))} />
+                <Input id={`close-quantity-${item.id}`} type="number" inputMode="decimal" min="0" max={item.remainingQuantity} step="0.001" disabled={busy} value={closeQuantities[item.id] ?? "0"} onChange={(event) => setCloseQuantities((current) => ({ ...current, [item.id]: event.target.value }))} />
               </div>
             ))}
             <div className="space-y-2">

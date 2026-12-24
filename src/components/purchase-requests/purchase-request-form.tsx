@@ -2,6 +2,8 @@
 
 import { ProductSelector } from "@/components/products/product-selector";
 import { DownloadButton } from "@/components/shared/download-button";
+import { ItemPhotoPicker } from "@/components/shared/item-photo-picker";
+import type { ItemPhoto } from "@/components/shared/item-photo-list";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Download, FileText, Paperclip, Plus, Trash2, X } from "lucide-react";
@@ -36,6 +38,7 @@ import {
 } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { MAX_ATTACHMENT_SIZE, MAX_DOCUMENT_ATTACHMENTS, MAX_PR_UPLOAD_TOTAL_SIZE } from "@/lib/attachment-limits";
 import { departments, units } from "@/lib/constants";
 import {
   formatCurrency,
@@ -99,6 +102,7 @@ export function PurchaseRequestForm({
   const [validationFailed, setValidationFailed] = useState(false);
   const busy = isPending || router.isPending;
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
+  const [photoFilesByRow, setPhotoFilesByRow] = useState<Record<string, File[]>>({});
   const attachmentInput = useRef<HTMLInputElement>(null);
   const [isDraggingAttachments, setIsDraggingAttachments] = useState(false);
   const [activeStep, setActiveStep] = useState(0);
@@ -114,7 +118,7 @@ export function PurchaseRequestForm({
     errors: "ยังบันทึกไม่ได้ กรุณาตรวจช่องที่แจ้งข้อผิดพลาด", quantityInvalid: "กรุณาระบุจำนวนเต็มมากกว่า 0", reviewTitle: "ตรวจสอบใบขอซื้อก่อนส่ง",
     reviewHint: "ตรวจสอบข้อมูลก่อนยืนยันส่งใบขอซื้อเข้าสู่สายอนุมัติ",
     confirm: "ยืนยันส่งใบขอซื้อ", back: "กลับไปแก้ไข", unknown: "ยังไม่ระบุราคา", partial: "ยอดรวมเฉพาะรายการที่มีราคา",
-    estimate: "ยอดประมาณการของใบขอซื้อ", attachments: "ไฟล์แนบ",
+    estimate: "ยอดประมาณการของใบขอซื้อ", attachments: "เอกสารแนบ",
   } : {
     basics: "1. Basic information", items: "2. Items and attachments", review: "3. Review before sending",
     steps: "Purchase request steps", step: "Step {number}/3", dirty: "Unsaved changes",
@@ -122,7 +126,7 @@ export function PurchaseRequestForm({
     errors: "Unable to save. Please check the highlighted fields", quantityInvalid: "Enter a whole number greater than 0", reviewTitle: "Review purchase request before sending",
     reviewHint: "Check the details before sending the purchase request for approval.",
     confirm: "Confirm send request", back: "Back to editing", unknown: "Price not specified", partial: "Subtotal of priced items",
-    estimate: "Estimated purchase request total", attachments: "Attachments",
+    estimate: "Estimated purchase request total", attachments: "Document attachments",
   };
   const isPurchasingReturnEdit =
     initialData?.status === "NEED_REVISION" ||
@@ -191,7 +195,34 @@ export function PurchaseRequestForm({
     : dictionary.common.none;
   const { errors } = form.formState;
   const hasUnpricedItems = watchedItems.some((item) => item.unitPrice === undefined || item.unitPrice === null || item.unitPrice === "");
-  const unsaved = form.formState.isDirty || attachmentFiles.length > 0;
+  const existingDocuments = existingAttachments.filter((attachment) => !attachment.itemId);
+  const documentAttachmentCount = existingDocuments.length + attachmentFiles.length;
+  const documentsFull = documentAttachmentCount >= MAX_DOCUMENT_ATTACHMENTS;
+  const newPhotoFiles = Object.values(photoFilesByRow).flat();
+  const newPhotoCount = newPhotoFiles.length;
+  const pendingUploadBytes = [...attachmentFiles, ...newPhotoFiles].reduce((total, file) => total + file.size, 0);
+  const persistedItemIds = new Set(watchedItems.map((item) => item.id));
+  const existingPhotosByItemId = new Map<string, ItemPhoto[]>();
+  let existingPhotoCount = 0;
+  if (initialData) {
+    for (const attachment of existingAttachments) {
+      if (!attachment.itemId || !persistedItemIds.has(attachment.itemId)) continue;
+      const downloadUrl = `/api/purchase-requests/${initialData.id}/attachments/${attachment.id}`;
+      const photos = existingPhotosByItemId.get(attachment.itemId) ?? [];
+      photos.push({
+        id: attachment.id,
+        originalName: attachment.originalName,
+        mimeType: attachment.mimeType,
+        size: attachment.size,
+        downloadUrl,
+        previewUrl: `${downloadUrl}?disposition=inline`,
+      });
+      existingPhotosByItemId.set(attachment.itemId, photos);
+      existingPhotoCount += 1;
+    }
+  }
+  const photoCount = newPhotoCount + existingPhotoCount;
+  const unsaved = form.formState.isDirty || attachmentFiles.length > 0 || newPhotoCount > 0;
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!unsaved || savedRef.current) return;
@@ -227,6 +258,10 @@ export function PurchaseRequestForm({
 
   async function reviewRequest() {
     if (pendingRef.current || busy || deletingAttachmentId) return;
+    if (pendingUploadBytes > MAX_PR_UPLOAD_TOTAL_SIZE) {
+      toast.error(dictionary.purchaseRequests.prUploadTotalLimit);
+      return;
+    }
     form.setValue("submit", true);
     const valid = await form.trigger();
     setValidationFailed(!valid);
@@ -249,14 +284,28 @@ export function PurchaseRequestForm({
   }, [initialData?.attachments]);
 
   function addAttachmentFiles(files: FileList | File[] | null) {
+    if (!files?.length || busy || deletingAttachmentId) return false;
     // Copy now: an input's FileList is live and is emptied when the input is
     // reset right after this call, while React may run the updater later.
-    const addedFiles = Array.from(files ?? []);
-    if (!addedFiles.length) {
-      return;
+    const incomingFiles = Array.from(files);
+    if (documentAttachmentCount + incomingFiles.length > MAX_DOCUMENT_ATTACHMENTS) {
+      toast.error(dictionary.purchaseRequests.documentAttachmentLimit);
+      return false;
+    }
+    if (incomingFiles.some((file) => file.size <= 0 || file.size > MAX_ATTACHMENT_SIZE)) {
+      toast.error(dictionary.purchaseRequests.attachmentSizeError);
+      return false;
+    }
+    if (pendingUploadBytes + incomingFiles.reduce((total, file) => total + file.size, 0) > MAX_PR_UPLOAD_TOTAL_SIZE) {
+      toast.error(dictionary.purchaseRequests.prUploadTotalLimit);
+      return false;
     }
 
-    setAttachmentFiles((currentFiles) => [...currentFiles, ...addedFiles]);
+    setAttachmentFiles((currentFiles) => [
+      ...currentFiles,
+      ...incomingFiles,
+    ]);
+    return true;
   }
 
   function handleAttachmentPaste(event: ClipboardEvent<HTMLButtonElement>) {
@@ -284,8 +333,9 @@ export function PurchaseRequestForm({
       );
     });
 
-    addAttachmentFiles(namedImages);
-    toast.success(dictionary.purchaseRequests.attachmentPasteSuccess);
+    if (addAttachmentFiles(namedImages)) {
+      toast.success(dictionary.purchaseRequests.attachmentPasteSuccess);
+    }
   }
 
   function handleAttachmentDrop(event: DragEvent<HTMLButtonElement>) {
@@ -298,14 +348,28 @@ export function PurchaseRequestForm({
       return;
     }
 
-    addAttachmentFiles(droppedFiles);
-    toast.success(dictionary.purchaseRequests.attachmentDropSuccess);
+    if (addAttachmentFiles(droppedFiles)) {
+      toast.success(dictionary.purchaseRequests.attachmentDropSuccess);
+    }
   }
 
   function removeAttachmentFile(index: number) {
     setAttachmentFiles((currentFiles) =>
       currentFiles.filter((_, fileIndex) => fileIndex !== index),
     );
+  }
+
+  function removeItem(index: number, rowId: string) {
+    setPhotoFilesByRow((current) => {
+      const next = { ...current };
+      delete next[rowId];
+      return next;
+    });
+    if (itemsArray.fields.length > 1) {
+      itemsArray.remove(index);
+    } else {
+      form.setValue("items", [{ ...itemDefaults }], { shouldDirty: true });
+    }
   }
 
   function removeExistingAttachment(attachmentId: string) {
@@ -346,6 +410,10 @@ export function PurchaseRequestForm({
 
   function submit(submit: boolean) {
     if (pendingRef.current || busy || deletingAttachmentId) return;
+    if (pendingUploadBytes > MAX_PR_UPLOAD_TOTAL_SIZE) {
+      toast.error(dictionary.purchaseRequests.prUploadTotalLimit);
+      return;
+    }
     pendingRef.current = true;
     setValidationFailed(false);
     form.setValue("submit", submit);
@@ -374,6 +442,11 @@ export function PurchaseRequestForm({
           formData.append("payload", JSON.stringify(payload));
           attachmentFiles.forEach((file) => {
             formData.append("attachments", file);
+          });
+          itemsArray.fields.forEach((field, index) => {
+            for (const file of photoFilesByRow[field.id] ?? []) {
+              formData.append(`itemPhotos:${index}`, file);
+            }
           });
 
           const response = await fetch(url, {
@@ -444,7 +517,7 @@ export function PurchaseRequestForm({
           </Button>
         ))}
       </nav>
-      <p className="text-sm text-muted-foreground">{ux.hint}</p>
+      <p className="text-sm text-muted-foreground">{ux.hint} · {dictionary.purchaseRequests.prUploadTotalHint}</p>
       {validationFailed ? <div id="pr-form-errors" tabIndex={-1} role="alert" className="scroll-mt-24 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{ux.errors}</div> : null}
       <Card id="pr-form-basics" tabIndex={-1} onFocus={() => setActiveStep(0)} className="scroll-mt-24 border-border/70">
         <CardHeader>
@@ -590,6 +663,8 @@ export function PurchaseRequestForm({
             const inputId = `${rowIdPrefix}-item-${index}`;
             const rowTitle = `${locale === "th" ? "รายการ" : "Item"} ${index + 1}`;
             const itemErrors = errors.items?.[index];
+            const persistedItemId = watchedItems[index]?.id;
+            const existingPhotos = persistedItemId ? existingPhotosByItemId.get(persistedItemId) ?? [] : [];
 
             return (
               <div
@@ -699,11 +774,7 @@ export function PurchaseRequestForm({
                       size="sm"
                       className="min-h-11 gap-1.5 text-destructive hover:text-destructive xl:min-h-10 xl:w-10 xl:px-0"
                       title={dictionary.purchaseRequests.removeItem}
-                      onClick={() =>
-                        itemsArray.fields.length > 1
-                          ? itemsArray.remove(index)
-                          : form.setValue("items", [{ ...itemDefaults }], { shouldDirty: true })
-                      }
+                      onClick={() => removeItem(index, field.id)}
                     >
                       <Trash2 aria-hidden="true" className="size-4" />
                       <span className="xl:sr-only">{dictionary.purchaseRequests.removeItem}</span>
@@ -722,6 +793,19 @@ export function PurchaseRequestForm({
                       id={`${inputId}-supplier`}
                       placeholder={dictionary.purchaseRequests.supplierNamePlaceholder}
                       {...form.register(`items.${index}.supplierName`)}
+                    />
+                  </div>
+                  <div className="min-w-0 max-w-md sm:col-span-2">
+                    <ItemPhotoPicker
+                      id={`${inputId}-photos`}
+                      label={`${dictionary.purchaseRequests.itemPhotos} · ${rowTitle}`}
+                      files={photoFilesByRow[field.id] ?? []}
+                      onFilesChange={(files) => setPhotoFilesByRow((current) => ({ ...current, [field.id]: files }))}
+                      existingPhotos={existingPhotos}
+                      onRemoveExisting={removeExistingAttachment}
+                      disabled={!hydrated || busy || Boolean(deletingAttachmentId)}
+                      removingId={deletingAttachmentId}
+                      remainingUploadBytes={MAX_PR_UPLOAD_TOTAL_SIZE - pendingUploadBytes}
                     />
                   </div>
                 </div>
@@ -763,6 +847,8 @@ export function PurchaseRequestForm({
           <p className="text-sm text-muted-foreground">
             {dictionary.purchaseRequests.attachmentsDescription}
           </p>
+          <p className="text-xs tabular-nums text-muted-foreground">{documentAttachmentCount}/{MAX_DOCUMENT_ATTACHMENTS}</p>
+          <p className="text-xs text-muted-foreground" aria-live="polite">{dictionary.purchaseRequests.prUploadTotalHint} · {formatFileSize(pendingUploadBytes, locale)} / {formatFileSize(MAX_PR_UPLOAD_TOTAL_SIZE, locale)}</p>
         </CardHeader>
         <CardContent className="space-y-4">
           <input
@@ -771,6 +857,7 @@ export function PurchaseRequestForm({
             type="file"
             hidden
             multiple
+            disabled={documentsFull}
             accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
             onChange={(event) => {
               addAttachmentFiles(event.currentTarget.files);
@@ -786,6 +873,7 @@ export function PurchaseRequestForm({
             )}
             aria-label={dictionary.purchaseRequests.attachmentPasteTitle}
             aria-describedby="attachments-hint attachments-limit"
+            disabled={documentsFull}
             onClick={() => attachmentInput.current?.click()}
             onPaste={handleAttachmentPaste}
             onDragEnter={(event) => {
@@ -851,13 +939,13 @@ export function PurchaseRequestForm({
             </div>
           ) : null}
 
-          {initialData && existingAttachments.length ? (
+          {initialData && existingDocuments.length ? (
             <div className="space-y-2">
               <p className="text-sm font-medium">
                 {dictionary.purchaseRequests.existingAttachments}
               </p>
               <div className="grid gap-2">
-                {existingAttachments.map((attachment) => (
+                {existingDocuments.map((attachment) => (
                   <div
                     key={attachment.id}
                     className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 px-4 py-3 text-sm"
@@ -933,7 +1021,7 @@ export function PurchaseRequestForm({
         <CardContent className="space-y-3 text-sm">
           <p className="break-words"><strong>{session.name}</strong> · {getDepartmentLabel(watchedDepartment, locale)} · {reviewDate}</p>
           <p className="whitespace-pre-wrap break-words">{watchedReason}</p>
-          <p>{watchedItems.length} {dictionary.purchaseRequests.itemList} · {existingAttachments.length + attachmentFiles.length} {ux.attachments}</p>
+          <p>{watchedItems.length} {dictionary.purchaseRequests.itemList} · {documentAttachmentCount} {ux.attachments} · {photoCount} {dictionary.purchaseRequests.itemPhotos}</p>
           <p className="font-semibold">{hasUnpricedItems ? ux.partial : dictionary.purchaseRequests.grandTotal}: {formatCurrency(grandTotal, locale)}</p>
           {hasUnpricedItems ? <p>{ux.unknown}: {watchedItems.filter(item => item.unitPrice === undefined || item.unitPrice === null || item.unitPrice === "").length}</p> : null}
           <p className="text-muted-foreground">{ux.estimate}</p>
@@ -972,7 +1060,7 @@ export function PurchaseRequestForm({
             <p>{session.name} · {getDepartmentLabel(watchedDepartment, locale)} · {reviewDate}</p>
             <p className="whitespace-pre-wrap break-words">{watchedReason}</p>
             {watchedItems.map((item, index) => <div key={index} className="rounded-xl border p-3"><p className="break-words font-medium">{item.itemName}</p><p>{String(item.quantity ?? "")} {item.unit} · {item.unitPrice === undefined || item.unitPrice === "" ? ux.unknown : formatCurrency(Number(item.unitPrice), locale)}</p></div>)}
-            <p>{existingAttachments.length + attachmentFiles.length} {ux.attachments}</p>
+            <p>{documentAttachmentCount} {ux.attachments} · {photoCount} {dictionary.purchaseRequests.itemPhotos}</p>
             <p className="font-semibold">{hasUnpricedItems ? ux.partial : dictionary.purchaseRequests.grandTotal}: {formatCurrency(grandTotal, locale)}</p>
           </div>
           <DialogFooter>

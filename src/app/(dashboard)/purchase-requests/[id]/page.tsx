@@ -1,6 +1,7 @@
 import { RequestTrackingSummary } from "@/components/purchase-requests/request-tracking-summary";
 import Link from "@/components/loading/navigation-link";
 import { DownloadButton } from "@/components/shared/download-button";
+import { ItemPhotoList, type ItemPhoto } from "@/components/shared/item-photo-list";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -169,6 +170,22 @@ export default async function PurchaseRequestDetailPage({
   const isAwaitingReceiptReferences =
     request.status === "ORDERED" && Boolean(request.receivedAt);
   const hasClosedRemainder = request.receivingItems.some((item) => item.closedQuantity > 0);
+  const documentAttachments = request.attachments.filter((attachment) => !attachment.itemId);
+  const photosByItemId = new Map<string, ItemPhoto[]>();
+  for (const attachment of request.attachments) {
+    if (!attachment.itemId) continue;
+    const downloadUrl = `/api/purchase-requests/${request.id}/attachments/${attachment.id}`;
+    const photos = photosByItemId.get(attachment.itemId) ?? [];
+    photos.push({
+      id: attachment.id,
+      originalName: attachment.originalName,
+      mimeType: attachment.mimeType,
+      size: attachment.size,
+      downloadUrl,
+      previewUrl: `${downloadUrl}?disposition=inline`,
+    });
+    photosByItemId.set(attachment.itemId, photos);
+  }
   const documentDetails = [
     { label: dictionary.common.documentDate, value: formatDate(request.requestDate, locale) },
     { label: dictionary.common.department, value: getDepartmentLabel(request.department, locale) },
@@ -516,6 +533,12 @@ export default async function PurchaseRequestDetailPage({
                         <DetailText text={item.supplierName} locale={locale} />
                       </div>
                     ) : null}
+                    {photosByItemId.has(item.id) ? (
+                      <div className="max-w-md space-y-2">
+                        <p className="text-sm font-medium">{dictionary.purchaseRequests.itemPhotos}</p>
+                        <ItemPhotoList photos={photosByItemId.get(item.id) ?? []} />
+                      </div>
+                    ) : null}
                   </div>
                   <dl className="grid grid-cols-2 gap-4 border-t border-border/70 bg-muted/20 p-4 sm:grid-cols-3 sm:px-5">
                     <div className="min-w-0 space-y-1">
@@ -560,7 +583,7 @@ export default async function PurchaseRequestDetailPage({
                       ].map((stat, statIndex) => (
                         <div key={stat.label} className="min-w-0 space-y-1">
                           <dt className="text-xs text-muted-foreground">{stat.label}</dt>
-                          <dd className={statIndex === 3 && stat.value > 0 ? "font-medium text-amber-700 tabular-nums dark:text-amber-300" : "font-medium tabular-nums"}>{formatNumber(stat.value, locale)}</dd>
+                          <dd className={statIndex === 3 && stat.value > 0 ? "font-medium text-amber-700 tabular-nums dark:text-amber-300" : "font-medium tabular-nums"}>{formatNumber(stat.value, locale)}{item.unit ? ` ${getUnitLabel(item.unit, locale)}` : ""}</dd>
                         </div>
                       ))}
                     </dl>
@@ -690,7 +713,7 @@ export default async function PurchaseRequestDetailPage({
               <CardTitle role="heading" aria-level={2}>{dictionary.purchaseRequests.attachmentsTitle}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {request.attachments.length ? request.attachments.map((attachment) => (
+              {documentAttachments.length ? documentAttachments.map((attachment) => (
                 <div key={attachment.id} className="min-w-0 space-y-3 rounded-xl border border-border/70 p-3">
                   <div className="min-w-0 space-y-1">
                     <p className="text-sm font-medium leading-5">{attachment.originalName}</p>

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { Download } from "lucide-react";
+import { Download, ImageIcon } from "lucide-react";
 
 import { PrintPurchaseOrderButton } from "@/components/purchase-orders/print-purchase-order-button";
 import { PurchaseOrderDocumentPreview } from "@/components/purchase-orders/purchase-order-document";
+import { ItemPhotoList } from "@/components/shared/item-photo-list";
+import { Button } from "@/components/ui/button";
 import { DownloadButton } from "@/components/shared/download-button";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { getCurrentDictionary, getCurrentLocale } from "@/server/i18n";
@@ -47,6 +49,7 @@ export default async function SharedPurchaseOrderPage({ params }: { params: Prom
           <p className="text-sm text-muted-foreground">{labels.publicDescription}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {shared.itemPhotos.length ? <Button asChild variant="outline" className="rounded-xl"><a href="#shared-po-photos"><ImageIcon />{dictionary.purchaseRequests.itemPhotos}</a></Button> : null}
           <DownloadButton id="download-shared-purchase-order-pdf" href={`/api/shared/purchase-orders/${encodeURIComponent(token)}/pdf`} filename={`${shared.poNumber}.pdf`} className="rounded-xl"><Download />{dictionary.purchaseOrders.downloadPdf}</DownloadButton>
           <PrintPurchaseOrderButton />
         </div>
@@ -57,5 +60,21 @@ export default async function SharedPurchaseOrderPage({ params }: { params: Prom
       </dl>
     </header>
     <PurchaseOrderDocumentPreview document={shared.document} />
+    {shared.itemPhotos.length ? (
+      <section id="shared-po-photos" className="purchase-order-actions scroll-mt-6 space-y-4 rounded-2xl border border-border/70 bg-card p-4 sm:p-5" aria-labelledby="shared-po-photos-title">
+        <h2 id="shared-po-photos-title" className="text-lg font-semibold">{dictionary.purchaseRequests.itemPhotos}</h2>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {shared.itemPhotos.map((item, index) => (
+            <div key={index} className="min-w-0 space-y-3 rounded-xl border p-3" data-testid="shared-po-item-photos">
+              <h3 className="break-words text-sm font-semibold">{item.itemName}</h3>
+              <ItemPhotoList photos={item.photos.map((photo) => {
+                const url = `/api/shared/purchase-orders/${encodeURIComponent(token)}/attachments/${encodeURIComponent(photo.id)}`;
+                return { ...photo, previewUrl: `${url}?disposition=inline`, downloadUrl: url };
+              })} />
+            </div>
+          ))}
+        </div>
+      </section>
+    ) : null}
   </main>;
 }

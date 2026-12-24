@@ -318,7 +318,7 @@ test("approval adds and removes linked PR and PO lines while PO counters track r
   const received = await getRequest(page, request.id);
   expectSourceUnchanged(received, source);
   expect(received.receivingItems.find((item) => item.id === receiptItemId(added))).toMatchObject({ receivedQuantity: 1, remainingQuantity: 2 });
-  expect(received.receipts[0]!.items).toContainEqual({ itemId: receiptItemId(added), itemName: added.itemName, quantity: 1 });
+  expect(received.receipts[0]!.items).toContainEqual(expect.objectContaining({ itemId: receiptItemId(added), itemName: added.itemName, quantity: 1 }));
 });
 
 test("duplicate and foreign PO line IDs reject the whole proposal without changing either document", async ({ page }) => {
@@ -392,6 +392,46 @@ test("received and closed quantities constrain revised PO lines and synchronize 
   expect(source.totalAmount).toBe(220);
   expect(source.items.find((item) => item.id === first.purchaseRequestItemId)).toMatchObject({ quantity: 12, unitPrice: 10, amount: 120, receivedQuantity: 0, closedQuantity: 0 });
   expect(source.receivingItems.find((item) => item.id === receiptItemId(first))).toMatchObject({ quantity: 12, receivedQuantity: 4, closedQuantity: 2, remainingQuantity: 6 });
+});
+
+test("fractional receipt balances constrain integer PO amendments exactly", async ({ page }) => {
+  const { request, orders: [issued] } = await createIssued(page, [3, 2]);
+  const first = issued!.items[0]!;
+  const itemId = receiptItemId(first);
+  await expectStatus(await receive(page, request, [{ itemId, quantity: 0.1, receivedQuantity: 0.025, receivedUnit: "กล่อง" }]), 200);
+  let current = await getRequest(page, request.id);
+  expect(current.receipts[0]!.items[0]).toMatchObject({ quantity: 0.1, unit: "ชิ้น", receivedQuantity: 0.025, receivedUnit: "กล่อง" });
+  await expectStatus(await receive(page, current, [{ itemId, quantity: 0.2 }]), 200);
+  current = await getRequest(page, request.id);
+  await expectStatus(await page.request.post(`/api/purchase-requests/${request.id}/receipts`, { data: {
+    action: "CLOSE_REMAINDER", expectedVersion: current.receiptVersion,
+    items: [{ itemId, quantity: 1.7 }], comment: "The supplier will not deliver the remaining fraction",
+  } }), 200);
+  const original = await getOrder(page, issued!.id);
+  expect(original.items[0]).toMatchObject({ quantity: 3, unit: "ชิ้น", receivedQuantity: 0.3, closedQuantity: 1.7 });
+  await assertRejectedProposal(page, original, propose(page, original, {
+    items: [{ ...itemsOf(original)[0]!, quantity: 1 }, itemsOf(original)[1]!],
+  }));
+  await expectStatus(await page.request.post(`/api/purchase-orders/${original.id}/cancellation`, { data: {
+    expectedVersion: original.version, reason: "A partially received PO cannot be cancelled",
+  } }), 400);
+
+  await page.goto(`/purchase-orders/${original.id}/edit`);
+  await page.locator("#po-edit-item-quantity-0").fill("1");
+  await page.locator("#po-edit-reason").fill("Reduce the ordered quantity exactly to the settled amount");
+  await page.locator("#save-po-changes").click();
+  await expect(page.locator("#po-edit-item-quantity-0")).toHaveAttribute("aria-invalid", "true");
+  await page.locator("#po-edit-item-quantity-0").fill("2");
+  const submission = page.waitForResponse((response) => response.url().endsWith(`/api/purchase-orders/${original.id}`) && response.request().method() === "PATCH");
+  await page.locator("#save-po-changes").click();
+  await expectStatus(await submission, 200);
+  const pending = await getOrder(page, original.id);
+  expect(pending.pendingChangeId).toBeTruthy();
+  const approved = await approve(page, pending);
+  expect(approved.items[0]).toMatchObject({ quantity: 2, receivedQuantity: 0.3, closedQuantity: 1.7 });
+  const source = await getRequest(page, request.id);
+  expect(source.receivingItems.find((item) => item.id === itemId)).toMatchObject({ quantity: 2, receivedQuantity: 0.3, closedQuantity: 1.7, remainingQuantity: 0 });
+  expect(source.receivedAt).toBeNull();
 });
 
 test("an unchanged overreceived quantity preserves the recorded excess when another PR item remains open", async ({ page }) => {

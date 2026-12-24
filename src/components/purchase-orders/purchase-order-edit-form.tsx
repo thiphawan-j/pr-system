@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import { translateMessage } from "@/lib/i18n";
 import { calculatePurchaseOrderPricing, type PurchaseDiscountType, type PurchasePriceTaxMode } from "@/lib/purchase-order-tax";
+import { receiptQuantityUnits } from "@/lib/receipt-quantity";
 import { supplierContactChannels, type PurchaseOrderDetail, type PurchaseOrderRecipientOption, type SupplierContact, type SupplierDetail } from "@/lib/types";
 
 type DraftItem = { key: string; id?: string; sourcePurchaseRequestId: string; itemName: string; description: string; unit: string; quantity: string; unitPrice: string; taxMode: PurchasePriceTaxMode | null; discountType: PurchaseDiscountType; discountValue: string };
@@ -167,7 +168,11 @@ export function PurchaseOrderEditForm({ order, suppliers, recipients = [] }: { o
       const invalidDiscount = discountDraftError(item.discountType, item.discountValue, value.amountCents);
       if (invalidDiscount) { fail(`po-edit-item-discount-value-${index}`, dictionary.poDiscount[invalidDiscount]); return; }
       const original = item.id ? originalById.get(item.id) : undefined;
-      if (original && value.quantity !== original.quantity && value.quantity < original.receivedQuantity + original.closedQuantity) { fail(`po-edit-item-quantity-${index}`, labels.quantityTooLow); return; }
+      if (original && value.quantity !== original.quantity
+        && receiptQuantityUnits(value.quantity) < receiptQuantityUnits(original.receivedQuantity) + receiptQuantityUnits(original.closedQuantity)) {
+        fail(`po-edit-item-quantity-${index}`, labels.quantityTooLow);
+        return;
+      }
     }
     if (!validVatRate) { fail("po-edit-vat-rate", dictionary.poTax.rateInvalid); return; }
     const invalidOrderDiscount = discountDraftError(discountType, discountValue, discountEligibleCents);

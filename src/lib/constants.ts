@@ -23,7 +23,7 @@ export const departments = [
   managementDepartment,
 ] as const;
 
-export const units = ["ชิ้น", "ชุด", "เครื่อง", "กล่อง", "ใบ", "เมตร"] as const;
+export const units = ["ชิ้น", "ชุด", "เครื่อง", "กล่อง", "ใบ", "เมตร", "ตัน", "กิโลกรัม"] as const;
 
 export const roleLabels: Record<Role, string> = {
   EMPLOYEE: "พนักงาน",

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { departments, purchaseRequestListPageSize } from "@/lib/constants";
+import { isReceiptQuantity, MAX_RECEIPT_QUANTITY } from "@/lib/receipt-quantity";
 import {
   priorities,
   filterablePurchaseRequestStatuses,
@@ -267,6 +268,8 @@ export const receiptReferenceSchema = z
   });
 
 const receiptNoteSchema = z.string().trim().max(2000, "หมายเหตุต้องไม่เกิน 2,000 ตัวอักษร").optional();
+const receiptQuantitySchema = z.number().positive("จำนวนต้องมากกว่า 0").max(MAX_RECEIPT_QUANTITY)
+  .refine(isReceiptQuantity, "จำนวนต้องมากกว่า 0 และมีทศนิยมไม่เกิน 3 ตำแหน่ง");
 
 export const receiptEntrySchema = z
   .object({
@@ -275,7 +278,12 @@ export const receiptEntrySchema = z
     receivedDate: z.iso.date("กรุณาระบุวันที่รับของ").optional(),
     items: z.array(z.object({
       itemId: z.string().min(1),
-      quantity: z.number().int().positive("จำนวนต้องมากกว่า 0").max(2147483647),
+      quantity: receiptQuantitySchema,
+      receivedQuantity: receiptQuantitySchema.optional(),
+      receivedUnit: z.string().trim()
+        .min(1, "กรุณาระบุหน่วยรับสินค้า")
+        .max(50, "หน่วยรับสินค้าต้องไม่เกิน 50 ตัวอักษร")
+        .optional(),
     })).min(1, "กรุณาระบุจำนวนสินค้าอย่างน้อยหนึ่งรายการ").max(500),
     comment: receiptNoteSchema,
     overReceiptReason: receiptNoteSchema,
@@ -288,6 +296,17 @@ export const receiptEntrySchema = z
     }
     if (value.action === "CLOSE_REMAINDER" && (!value.comment || value.comment.length < 5)) {
       ctx.addIssue({ code: "custom", path: ["comment"], message: "กรุณาระบุเหตุผลการปิดยอดค้างรับอย่างน้อย 5 ตัวอักษร" });
+    }
+    if (value.action === "CLOSE_REMAINDER") {
+      value.items.forEach((item, index) => {
+        if (item.receivedQuantity !== undefined || item.receivedUnit !== undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["items", index],
+            message: "ไม่สามารถระบุจำนวนหรือหน่วยรับสินค้าสำหรับการปิดยอดค้างรับได้",
+          });
+        }
+      });
     }
     if (new Set(value.items.map((item) => item.itemId)).size !== value.items.length) {
       ctx.addIssue({ code: "custom", path: ["items"], message: "รายการสินค้าซ้ำกัน" });

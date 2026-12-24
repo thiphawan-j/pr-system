@@ -1,15 +1,16 @@
 import type { NextRequest } from "next/server";
 
 import { requireSession } from "@/server/auth/session";
-import {
-  deleteSavedAttachmentFiles,
-  saveAttachmentFiles,
-} from "@/server/attachments/attachment.service";
+import { deleteSavedAttachmentFiles } from "@/server/attachments/attachment.service";
 import {
   purchaseRequestListFiltersSchema,
   purchaseRequestPaginationSchema,
 } from "@/server/purchase-requests/purchase-request.schemas";
-import { parsePurchaseRequestRequest } from "@/server/purchase-requests/purchase-request.request";
+import {
+  allSavedPurchaseRequestUploads,
+  parsePurchaseRequestRequest,
+  savePurchaseRequestUploads,
+} from "@/server/purchase-requests/purchase-request.request";
 import {
   createPurchaseRequest,
   listPurchaseRequestsPage,
@@ -43,23 +44,22 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: Request) {
-  let savedAttachments: Awaited<ReturnType<typeof saveAttachmentFiles>> = [];
+  let uploads: Awaited<ReturnType<typeof savePurchaseRequestUploads>> | undefined;
 
   try {
     const session = await requireSession();
-    const { payload, files } = await parsePurchaseRequestRequest(request);
-
-    savedAttachments = await saveAttachmentFiles(files);
+    const { payload, files, itemPhotos } = await parsePurchaseRequestRequest(request);
+    uploads = await savePurchaseRequestUploads(files, itemPhotos);
 
     const id = await createPurchaseRequest(session, {
       ...payload,
-      attachments: savedAttachments,
+      ...uploads,
     });
 
     return Response.json({ id });
   } catch (error) {
-    if (savedAttachments.length) {
-      await deleteSavedAttachmentFiles(savedAttachments);
+    if (uploads) {
+      await deleteSavedAttachmentFiles(allSavedPurchaseRequestUploads(uploads));
     }
 
     return toErrorResponse(error);
