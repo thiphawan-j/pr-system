@@ -249,14 +249,14 @@ export function PurchaseRequestForm({
   }, [initialData?.attachments]);
 
   function addAttachmentFiles(files: FileList | File[] | null) {
-    if (!files?.length) {
+    // Copy now: an input's FileList is live and is emptied when the input is
+    // reset right after this call, while React may run the updater later.
+    const addedFiles = Array.from(files ?? []);
+    if (!addedFiles.length) {
       return;
     }
 
-    setAttachmentFiles((currentFiles) => [
-      ...currentFiles,
-      ...Array.from(files),
-    ]);
+    setAttachmentFiles((currentFiles) => [...currentFiles, ...addedFiles]);
   }
 
   function handleAttachmentPaste(event: ClipboardEvent<HTMLButtonElement>) {
