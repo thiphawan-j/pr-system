@@ -139,6 +139,7 @@ export type PurchaseRequestAttachmentInput = {
 
 export type PurchaseRequestAttachmentItem = PurchaseRequestAttachmentInput & {
   id: string;
+  itemId?: string | null;
   createdAt: string;
   uploadedBy: Pick<SessionUser, "id" | "name" | "email" | "role">;
 };
@@ -174,7 +175,14 @@ export type PurchaseRequestReceipt = {
   taxInvoiceNumber: string | null;
   createdAt: string;
   recordedBy: { id: string; name: string };
-  items: Array<{ itemId: string; itemName: string; quantity: number }>;
+  items: Array<{
+    itemId: string;
+    itemName: string;
+    quantity: number;
+    unit?: string | null;
+    receivedQuantity?: number | null;
+    receivedUnit?: string | null;
+  }>;
 };
 
 export type PurchaseRequestReceivingItem = PurchaseRequestItemInput & {
@@ -311,7 +319,17 @@ export type CompanyProfile = CompanyIdentity & {
   updatedAt: string;
 };
 
+export type PurchaseOrderAttachmentItem = {
+  id: string;
+  itemId: string | null;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+};
+
 export type PurchaseOrderDetail = PurchaseOrderSummary & {
+  attachments?: PurchaseOrderAttachmentItem[];
   canCancel?: boolean;
   cancelledAt?: string | null;
   cancellationReference?: string | null;

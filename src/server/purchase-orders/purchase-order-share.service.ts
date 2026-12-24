@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { Prisma, type PurchaseOrderShare } from "@prisma/client";
 import { z } from "zod";
 
+import { PHOTO_MIME_TYPES } from "@/lib/attachment-limits";
 import { toBangkokDateValue, toBangkokIsoString } from "@/lib/format";
 import type { Locale } from "@/lib/i18n";
 import type { PurchaseOrderDocument, PurchaseOrderDocumentData } from "@/lib/purchase-order-document";
@@ -19,6 +20,7 @@ import { isPurchasing } from "@/server/auth/authorization";
 import { companyIdentitySchema } from "@/server/company/company.schemas";
 import { getDb } from "@/server/db";
 import { assertCanViewOrderSources, orderSources } from "@/server/purchase-orders/purchase-order-access";
+import { readPurchaseOrderAttachmentBytes } from "@/server/purchase-orders/purchase-order-attachment.service";
 import { buildPurchaseOrderDocument } from "@/server/purchase-orders/purchase-order-document";
 import { lockPurchaseRequests } from "@/server/purchase-orders/purchase-order-state";
 import { AppError, invariant } from "@/server/shared/errors";
@@ -160,7 +162,10 @@ export async function revokePurchaseOrderShare(
 }
 
 const publicSourceSelect = { prNumber: true, status: true } satisfies Prisma.PurchaseRequestSelect;
-const publicOrderSelect = {
+const publicPhotoSelect = { id: true, originalName: true, mimeType: true, size: true } satisfies Prisma.PurchaseOrderAttachmentSelect;
+
+function publicOrderSelect(token: string) {
+  return {
   poNumber: true, status: true, issuedAt: true, revision: true,
   supplierName: true, supplierCode: true, supplierTaxId: true,
   supplierContactPerson: true, supplierContacts: true, supplierAddress: true, supplierContact: true,
@@ -175,41 +180,52 @@ const publicOrderSelect = {
     itemName: true, description: true, quantity: true,
     unit: true, unitPrice: true, amount: true, taxMode: true,
     discountType: true, discountValue: true, orderDiscountAmount: true,
+    photos: {
+      where: { isItemPhoto: true, mimeType: { in: [...PHOTO_MIME_TYPES] }, purchaseOrder: { share: { token } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: publicPhotoSelect,
+    },
   } },
-} satisfies Prisma.PurchaseOrderSelect;
+  } satisfies Prisma.PurchaseOrderSelect;
+}
 
-/** Public reads select only the issued commercial document, never revisions or PR notes. */
+async function authorizedPublicShareWhere(transaction: Prisma.TransactionClient, token: string) {
+  // Apply capability and cancellation predicates in SQL before resolving any
+  // commercial content. Public photos use these same predicates on every read.
+  const where = {
+    token, revokedAt: null, expiresAt: { gt: new Date() },
+    purchaseOrder: {
+      status: "ISSUED",
+      purchaseRequest: { status: { notIn: ["CANCELLED", "CANCEL_REQUESTED"] } },
+      purchaseRequests: { none: { status: { in: ["CANCELLED", "CANCEL_REQUESTED"] } } },
+    },
+  } satisfies Prisma.PurchaseOrderShareWhereInput;
+  const authorization = await transaction.purchaseOrderShare.findFirst({
+    where, select: {
+      supplierKey: true,
+      purchaseOrder: { select: { supplierId: true, supplierName: true } },
+    },
+  });
+  if (!authorization || authorization.supplierKey !== purchaseOrderSupplierKey(authorization.purchaseOrder)) return null;
+  return { ...where, expiresAt: { gt: new Date() }, supplierKey: authorization.supplierKey };
+}
+
+/** Public reads select only the issued commercial document and its active item photos. */
 export async function getSharedPurchaseOrderDocument(token: string, locale: Locale): Promise<{
   document: PurchaseOrderDocument;
   poNumber: string;
   revision: number;
   supplierName: string;
   expiresAt: string;
+  itemPhotos: { itemName: string; photos: Prisma.PurchaseOrderAttachmentGetPayload<{ select: typeof publicPhotoSelect }>[] }[];
 }> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new AppError(sharedPurchaseOrderUnavailableMessage, 404);
   const share = await getDb().$transaction(async (transaction) => {
-    // Apply capability and cancellation predicates in SQL before resolving any
-    // commercial content. Development RSC debug output can serialize resolved
-    // query values even when the surrounding page subsequently returns 404.
-    const where = {
-      token, revokedAt: null, expiresAt: { gt: new Date() },
-      purchaseOrder: {
-        status: "ISSUED",
-        purchaseRequest: { status: { notIn: ["CANCELLED", "CANCEL_REQUESTED"] } },
-        purchaseRequests: { none: { status: { in: ["CANCELLED", "CANCEL_REQUESTED"] } } },
-      },
-    } satisfies Prisma.PurchaseOrderShareWhereInput;
-    const authorization = await transaction.purchaseOrderShare.findFirst({
-      where, select: {
-        supplierKey: true,
-        purchaseOrder: { select: { supplierId: true, supplierName: true } },
-      },
-    });
-    if (!authorization || authorization.supplierKey !== purchaseOrderSupplierKey(authorization.purchaseOrder)) return null;
+    const where = await authorizedPublicShareWhere(transaction, token);
+    if (!where) return null;
     return transaction.purchaseOrderShare.findFirst({
-      where: { ...where, expiresAt: { gt: new Date() }, supplierKey: authorization.supplierKey }, select: {
+      where, select: {
         expiresAt: true,
-        purchaseOrder: { select: publicOrderSelect },
+        purchaseOrder: { select: publicOrderSelect(token) },
       },
     });
   }, { isolationLevel: "RepeatableRead" });
@@ -248,5 +264,27 @@ export async function getSharedPurchaseOrderDocument(token: string, locale: Loca
     document: await buildPurchaseOrderDocument(documentData, locale),
     poNumber: order.poNumber, revision: order.revision, supplierName: order.supplierName,
     expiresAt: toBangkokIsoString(share.expiresAt),
+    itemPhotos: order.items.filter((item) => item.photos.length > 0).map((item) => ({ itemName: item.itemName, photos: item.photos })),
   };
+}
+
+export async function getSharedPurchaseOrderPhoto(token: string, attachmentId: string) {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new AppError(sharedPurchaseOrderUnavailableMessage, 404);
+  const share = await getDb().$transaction(async (transaction) => {
+    const where = await authorizedPublicShareWhere(transaction, token);
+    if (!where) return null;
+    return transaction.purchaseOrderShare.findFirst({ where, select: {
+      purchaseOrder: { select: { attachments: {
+        where: {
+          id: attachmentId, isItemPhoto: true, mimeType: { in: [...PHOTO_MIME_TYPES] },
+          purchaseOrderItem: { purchaseOrder: { share: { token } } },
+        },
+        select: { originalName: true, mimeType: true, size: true, storagePath: true },
+      } } },
+    } });
+  }, { isolationLevel: "RepeatableRead" });
+  const attachment = share?.purchaseOrder.attachments[0];
+  if (!attachment) throw new AppError(sharedPurchaseOrderUnavailableMessage, 404);
+  const bytes = await readPurchaseOrderAttachmentBytes(attachment.storagePath);
+  return { attachment, bytes };
 }

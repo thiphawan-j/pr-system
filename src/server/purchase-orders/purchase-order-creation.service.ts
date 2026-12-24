@@ -8,6 +8,7 @@ import { toBangkokDateValue, toBangkokIsoString, toBangkokMonthValue } from "@/l
 import type { Locale } from "@/lib/i18n";
 import type { PurchaseOrderDocumentData } from "@/lib/purchase-order-document";
 import type { PurchaseOrderCreationPreview, PurchaseOrderSummary, SessionUser } from "@/lib/types";
+import { deleteSavedAttachmentFiles } from "@/server/attachments/attachment.service";
 import { isPurchasing } from "@/server/auth/authorization";
 import { companyIdentity, lockCompanyProfile } from "@/server/company/company.service";
 import { getDb } from "@/server/db";
@@ -59,7 +60,7 @@ function prepareConversionItems(input: ConversionInput, originals: PurchaseReque
   "รายการสินค้าซ้ำกัน", 400);
   // An approved, unissued PR normally has no receipt activity. Keep this guard
   // explicit so preparation can never discard an existing receiving ledger.
-  invariant(originals.every((item) => item.receivedQuantity === 0 && item.closedQuantity === 0),
+  invariant(originals.every((item) => item.receivedQuantity.equals(0) && item.closedQuantity.equals(0)),
     "ไม่สามารถปรับรายการก่อนออก PO ของ PR ที่มีการรับสินค้าหรือปิดยอดแล้ว", 400);
 
   const items: PreparedConversionItem[] = input.items.map((item) => {
@@ -172,7 +173,7 @@ async function prepareIssuance(
       "ข้อมูล PR มีการเปลี่ยนแปลง กรุณาโหลดข้อมูลใหม่", 409);
   }
   const pendingOriginals = requests.flatMap((request) => request.items.filter((item) =>
-    item.purchaseOrderItems.length === 0 && item.receivedQuantity === 0 && item.closedQuantity === 0));
+    item.purchaseOrderItems.length === 0 && item.receivedQuantity.equals(0) && item.closedQuantity.equals(0)));
   const prepared = prepareConversionItems(input, pendingOriginals, sourceIds);
   const conversionItems: Array<PreparedConversionItem & { supplierName?: string | null }> = prepared?.items
     ?? pendingOriginals.map((item) => ({ ...item, clientId: item.id, sourceItemId: item.id,
@@ -364,17 +365,21 @@ async function issuePurchaseOrders(
   const sourceIds = sources.map((source) => source.id).sort();
   invariant(sourceIds.length > 0 && new Set(sourceIds).size === sourceIds.length, "รายการ PR ซ้ำกัน", 400);
   const issuedAt = new Date();
-  const { purchaseOrders, notifications } = await getDb().$transaction(async (transaction) => {
+  const { purchaseOrders, notifications, removedPhotos } = await getDb().$transaction(async (transaction) => {
     const preparation = await prepareIssuance(transaction, session, sources, input);
     const { company, requests, pendingOriginals, prepared, conversionItems, supplierNames, orders } = preparation;
     if (input.previewFingerprint && input.previewFingerprint !== previewFingerprint(preparation, session, issuedAt)) {
       throw new PurchaseOrderPreviewChangedError();
     }
 
+    let removedPhotos: { storagePath: string }[] = [];
     if (prepared) {
       const retained = new Set(prepared.items.flatMap((item) => item.sourceItemId ? [item.sourceItemId] : []));
       const deleted = pendingOriginals.filter((item) => !retained.has(item.id)).map((item) => item.id);
       if (deleted.length) {
+        removedPhotos = await transaction.purchaseRequestAttachment.findMany({
+          where: { purchaseRequestItemId: { in: deleted } }, select: { storagePath: true },
+        });
         // A cancelled document keeps its issued snapshot and origin even after
         // the now-pending commercial source row is explicitly removed.
         await transaction.purchaseOrderItem.updateMany({
@@ -475,12 +480,13 @@ async function issuePurchaseOrders(
         } });
       }
     }
-    return { purchaseOrders, notifications: requests.filter((request) => touchedIds.has(request.id)).map((request) => ({
+    return { purchaseOrders, removedPhotos, notifications: requests.filter((request) => touchedIds.has(request.id)).map((request) => ({
       userId: request.requesterId, title: "ฝ่ายจัดซื้อออกใบสั่งซื้อแล้ว",
       message: `${request.prNumber} ออก ${purchaseOrders.filter((order) => createdSources.get(order.id)?.includes(request.id)).map((order) => order.poNumber).join(", ")}`,
       link: `/purchase-requests/${request.id}`, type: NotificationType.SUCCESS,
     })) };
   }, { timeout: 30000 });
+  await deleteSavedAttachmentFiles(removedPhotos);
   await createNotifications(notifications).catch((error: unknown) => console.error("[purchase-order-notification]", error));
   return purchaseOrders;
 }

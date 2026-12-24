@@ -2,8 +2,9 @@ import Link from "@/components/loading/navigation-link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { ArrowLeft, Ban, Building2, CircleAlert, Download } from "lucide-react";
+import { ArrowLeft, Ban, Building2, CircleAlert, Download, Paperclip } from "lucide-react";
 
+import { PurchaseOrderAttachmentsPanel } from "@/components/purchase-orders/purchase-order-attachments-panel";
 import { PrintPurchaseOrderButton } from "@/components/purchase-orders/print-purchase-order-button";
 import { SharePurchaseOrderButton } from "@/components/purchase-orders/share-purchase-order-button";
 import { PurchaseOrderChangeHistory } from "@/components/purchase-orders/purchase-order-change-history";
@@ -56,6 +57,8 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
   const independentlyCancelled = order.status === "CANCELLED" && !sourceCancelled;
   const cancelled = order.status === "CANCELLED" || sourceCancelled;
   const cancellationPending = sources.some((source) => source.status === "CANCEL_REQUESTED");
+  const canEditAttachments = !procurementMoved && order.canEdit;
+  const hasAttachments = Boolean(order.attachments?.length);
 
   return (
     <div className="purchase-order-view space-y-6">
@@ -70,6 +73,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
           {!procurementMoved && order.canEdit ? <Button asChild variant="outline" className="rounded-xl"><Link id="edit-purchase-order" href={`/purchase-orders/${order.id}/edit`}>{dictionary.poChanges.edit}</Link></Button> : null}
           {!procurementMoved && order.canCancel ? <CancelPurchaseOrderButton key={order.version} orderId={order.id} expectedVersion={order.version} poNumber={order.poNumber} /> : null}
           {!procurementMoved && isPurchasing(session) && !cancelled && !cancellationPending ? <SharePurchaseOrderButton orderId={order.id} poNumber={order.poNumber} supplierName={order.supplierName} /> : null}
+          {canEditAttachments || hasAttachments ? <Button asChild variant="outline" className="rounded-xl"><a href="#po-attachments"><Paperclip />{labels.mediaTitle}</a></Button> : null}
           <DownloadButton id="download-purchase-order-pdf" href={`/api/purchase-orders/${order.id}/pdf`} filename={`${order.poNumber}.pdf`} className="rounded-xl"><Download />{labels.downloadPdf}</DownloadButton>
           <PrintPurchaseOrderButton />
         </div>
@@ -123,6 +127,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
         ) : null}
       </section>
       <PurchaseOrderDocumentPreview document={document} />
+      <PurchaseOrderAttachmentsPanel key={`${order.id}-${(order.attachments ?? []).map((attachment) => attachment.id).join("-")}`} orderId={order.id} items={order.items} attachments={order.attachments ?? []} canEdit={canEditAttachments} />
       <div className="purchase-order-actions space-y-6">
         <PurchaseOrderChangeHistory changes={order.changes} pendingChangeId={order.pendingChangeId} />
         {!procurementMoved ? <PurchaseOrderChangeReview key={order.version} order={order} /> : null}

@@ -227,9 +227,18 @@ export const dictionaries = {
       quantityUnit: "จำนวน / หน่วย",
       attachmentsTitle: "ไฟล์แนบ / เอกสารเพิ่มเติม",
       attachmentsDescription:
-        "แนบ PDF, เอกสาร Office, รูปภาพ หรือไฟล์ประกอบการขอซื้อก่อนบันทึกหรือส่งอนุมัติ",
+        "แนบเอกสารประกอบการขอซื้อ เช่น PDF, เอกสาร Office หรือรูปภาพ ส่วนรูปสินค้าให้แนบที่รายการสินค้า",
       attachmentsInput: "อัปโหลดเอกสารหรือรูปภาพ",
-      attachmentsHint: "รองรับสูงสุด 10 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
+      attachmentsHint: "แนบเอกสารได้สูงสุด 5 ไฟล์ต่อใบ ไฟล์ละไม่เกิน 10 MB",
+      documentAttachmentLimit: "แนบเอกสารได้สูงสุด 5 ไฟล์ต่อใบ",
+      attachmentSizeError: "ไฟล์ต้องไม่ว่างและมีขนาดไม่เกิน 10 MB",
+      prUploadTotalHint: "ไฟล์ใหม่ทั้งหมดต่อการบันทึกไม่เกิน 19 MB",
+      prUploadTotalLimit: "ไฟล์ใหม่ทั้งหมดต้องมีขนาดรวมไม่เกิน 19 MB ต่อการบันทึก กรุณาลดขนาดหรือจำนวนไฟล์",
+      itemPhotos: "รูปสินค้า",
+      addItemPhotos: "เลือกรูปสินค้า",
+      itemPhotoHint: "สูงสุด 3 รูปต่อรายการ รูปละไม่เกิน 10 MB (JPEG, PNG, WebP, GIF, AVIF)",
+      itemPhotoLimit: "แนบรูปสินค้าได้สูงสุด 3 รูปต่อรายการ",
+      itemPhotoTypeError: "รองรับเฉพาะรูป JPEG, PNG, WebP, GIF หรือ AVIF",
       attachmentPasteTitle: "เลือกไฟล์หรือลากไฟล์มาวาง",
       attachmentPasteHint:
         "แตะเพื่อเลือกเอกสารหรือรูปภาพ หรือกด Ctrl+V / Cmd+V เพื่อวางภาพหน้าจอ",
@@ -434,6 +443,13 @@ export const dictionaries = {
       search: "ค้นหา PR", searchPlaceholder: "เลข PR เหตุผล หรือผู้ขอซื้อ", selectRequests: "เลือก PR ต้นทาง", selectedRequests: "PR ที่เลือก", addRequest: "เพิ่ม PR", removeRequest: "นำ PR ออก", prepare: "เลือกรายการและผู้ขาย", changeRequests: "เปลี่ยน PR ที่เลือก", noRequests: "ไม่พบ PR ที่มีรายการรอเปิด PO", loadError: "โหลดรายการ PR ไม่สำเร็จ", selectRequired: "กรุณาเลือก PR อย่างน้อย 1 ใบ", source: "PR ต้นทาง", pending: "รายการรอเปิด PO", selected: "รายการที่เลือกซื้อ", selectItem: "เลือกเปิด PO รายการนี้", selectAll: "เลือกทุกรายการ", clearSelection: "ไม่เลือกทั้งหมด", selectionRequired: "กรุณาเลือกรายการที่จะเปิด PO อย่างน้อย 1 รายการ", selectionHint: "เอาเครื่องหมายถูกออกเพื่อเก็บรายการไว้รอเปิด PO ครั้งถัดไป ปุ่มลบจะลบรายการออกจาก PR เมื่อสร้าง PO", wholeRowHint: "เลือกรายการซื้อทั้งแถว จำนวนและราคายังแก้ไขได้ตามปกติ", newItemSource: "ระบุ PR ต้นทางของสินค้าใหม่", sourceRequired: "กรุณาระบุ PR ต้นทาง", mixedApprovers: "ถ้า PR ต้นทางมีผู้อนุมัติต่างกัน การแก้ไข PO ต้องให้แอดมินหรือฝ่ายบริหาร/จัดการอนุมัติทั้งใบ", createMore: "สร้าง PO จาก PR เพิ่มเติม", next: "ถัดไป", previous: "ก่อนหน้า", issued: "ออก PO แล้ว", cancelled: "ยกเลิกแล้ว", cancel: "ยกเลิกเฉพาะ PO", cancelTitle: "ยกเลิก {poNumber}", cancelDescription: "PR ต้นทางยังคงอยู่ รายการใน PO นี้จะกลับไปรอเปิด PO ใหม่ และเอกสารกับประวัติเดิมจะถูกเก็บไว้", cancelReason: "เหตุผลการยกเลิก", cancelReasonRequired: "กรุณาระบุเหตุผลอย่างน้อย 5 ตัวอักษร", cancelReference: "เลขอ้างอิงการยกเลิก (ถ้ามี)", confirmCancel: "ยืนยันยกเลิก PO", cancelling: "กำลังยกเลิก...", cancelSuccess: "ยกเลิก PO แล้ว รายการกลับไปรอเปิด PO ใหม่", cancelError: "ยกเลิก PO ไม่สำเร็จ", cancelledTitle: "PO นี้ถูกยกเลิกแล้ว", cancelledDescription: "เอกสารนี้ใช้สั่งซื้อไม่ได้ โดย PR ต้นทางยังคงอยู่", cancelledAt: "วันที่ยกเลิก", cancelledBy: "ยกเลิกโดย", conflict: "ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ", reload: "โหลดข้อมูลล่าสุด", backToSources: "กลับไปเลือก PR",
     },
     purchaseOrders: {
+      mediaTitle: "รูปสินค้าและไฟล์แนบ PO",
+      mediaDescription: "รูปสินค้าใน PO แสดงให้ผู้ขายเมื่อแชร์ลิงก์ ส่วนไฟล์แนบใช้ภายในระบบ",
+      mediaDocumentsTitle: "ไฟล์แนบ PO (ภายใน)",
+      addDocuments: "เลือกไฟล์แนบ PO",
+      uploadMediaSuccess: "บันทึกไฟล์แนบแล้ว",
+      uploadMediaError: "อัปโหลดไฟล์แนบไม่สำเร็จ",
+      uploadingMedia: "กำลังอัปโหลดไฟล์แนบ...",
       convert: "แปลง PR เป็น PO",
       createTitle: "สร้าง PO แยกตามผู้ขาย",
       createDescription: "เตรียมรายการจาก PR ที่อนุมัติแล้ว เพิ่มหรือลบสินค้า แก้ไขจำนวนและราคาได้ก่อนสร้าง PO แยกตามผู้ขาย",
@@ -561,13 +577,20 @@ export const dictionaries = {
       cancelled: "ปิดยอดไม่รับ",
       remaining: "ค้างรับ",
       overReceived: "รับเกิน",
-      receiveNow: "จำนวนรับรอบนี้",
+      receiveNow: "จำนวนรับจริงรอบนี้",
+      receivingUnit: "หน่วยรับสินค้า",
+      receivingUnitRequired: "กรุณาระบุหน่วยรับสินค้า",
+      receivingUnitLimit: "หน่วยรับสินค้าต้องไม่เกิน 50 ตัวอักษร",
+      equivalentQuantity: "จำนวนเทียบหน่วยสั่งซื้อ",
+      equivalentQuantityHint: "กรอกจำนวนรับที่แปลงเป็นหน่วยสั่งซื้อ ({unit}) เช่น 1 กล่อง = 12 ชิ้น ให้กรอกจำนวนรับ 12 ชิ้น และจำนวนเทียบ 1 กล่อง",
+      metricEquivalentHint: "1 ตัน = 1,000 kg ระบบแนะนำจำนวนเทียบอัตโนมัติเมื่อแปลงได้พอดีภายใน 3 ตำแหน่งทศนิยม และสามารถแก้ไขได้",
+      equivalentQuantityRequired: "กรุณาระบุจำนวนเทียบหน่วยสั่งซื้อมากกว่า 0 สำหรับรายการที่รับต่างหน่วย",
       overReceiptWarning: "จำนวนรับรอบนี้เกินยอดค้างรับ กรุณาระบุเหตุผลก่อนบันทึก",
       overReceiptReason: "เหตุผลที่รับเกิน",
       overReceiptReasonPlaceholder: "เช่น ผู้ขายส่งเกินและตกลงรับไว้ใช้งาน",
       overReceiptReasonRequired: "กรุณาระบุเหตุผลที่รับเกินอย่างน้อย 5 ตัวอักษร",
       quantityRequired: "กรุณาระบุจำนวนรับมากกว่า 0 อย่างน้อย 1 รายการ",
-      invalidQuantity: "จำนวนต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป",
+      invalidQuantity: "จำนวนต้องตั้งแต่ 0 ขึ้นไป และมีทศนิยมไม่เกิน 3 ตำแหน่ง",
       quantityLimit: "จำนวนรับสะสมต้องไม่เกิน 2,147,483,647",
       closedQuantityLocked: "รายการที่ปิดยอดแล้วรับเพิ่มได้ไม่เกินยอดค้างรับ",
       receiptSaved: "บันทึกรับของรอบนี้เรียบร้อย",
@@ -875,6 +898,8 @@ export const dictionaries = {
       "กล่อง": "กล่อง",
       "ใบ": "ใบ",
       "เมตร": "เมตร",
+      "ตัน": "ตัน",
+      "กิโลกรัม": "กิโลกรัม (kg)",
     },
   },
   en: {
@@ -1078,9 +1103,18 @@ export const dictionaries = {
       quantityUnit: "Quantity / Unit",
       attachmentsTitle: "Attachments / Supporting documents",
       attachmentsDescription:
-        "Attach PDFs, Office documents, images, or supporting files before saving or submitting.",
+        "Attach supporting documents such as PDFs, Office documents or images. Add item photos to their individual item lines.",
       attachmentsInput: "Upload documents or images",
-      attachmentsHint: "Up to 10 files, 10 MB per file",
+      attachmentsHint: "Up to 5 document attachments, 10 MB per file",
+      documentAttachmentLimit: "Up to 5 document attachments per document",
+      attachmentSizeError: "Files must be nonempty and no larger than 10 MB",
+      prUploadTotalHint: "Up to 19 MB of new files per save",
+      prUploadTotalLimit: "New files must total no more than 19 MB per save. Reduce the file sizes or count.",
+      itemPhotos: "Item photos",
+      addItemPhotos: "Choose item photos",
+      itemPhotoHint: "Up to 3 photos per item, 10 MB each (JPEG, PNG, WebP, GIF, AVIF)",
+      itemPhotoLimit: "Up to 3 photos per item",
+      itemPhotoTypeError: "Only JPEG, PNG, WebP, GIF or AVIF images are supported",
       attachmentPasteTitle: "Choose files or drop them here",
       attachmentPasteHint:
         "Tap to choose documents or images, or press Ctrl+V / Cmd+V to paste a screenshot",
@@ -1286,6 +1320,13 @@ export const dictionaries = {
       search: "Search PRs", searchPlaceholder: "PR number, reason, or requester", selectRequests: "Select source PRs", selectedRequests: "Selected PRs", addRequest: "Add PR", removeRequest: "Remove PR", prepare: "Select items and suppliers", changeRequests: "Change selected PRs", noRequests: "No PRs with items awaiting a PO", loadError: "Could not load PRs", selectRequired: "Select at least one PR", source: "Source PR", pending: "Items awaiting a PO", selected: "Selected items", selectItem: "Issue a PO for this item", selectAll: "Select all items", clearSelection: "Clear selection", selectionRequired: "Select at least one item to order", selectionHint: "Uncheck an item to keep it for a later PO. Delete removes it from its PR when you create the PO.", wholeRowHint: "Select complete item rows. Quantities and prices can still be edited.", newItemSource: "Choose the source PR for the new item", sourceRequired: "Select the source PR", mixedApprovers: "If source PRs have different approvers, an administrator or management approver must approve the entire PO amendment.", createMore: "Create PO from more PRs", next: "Next", previous: "Previous", issued: "Issued", cancelled: "Cancelled", cancel: "Cancel this PO", cancelTitle: "Cancel {poNumber}", cancelDescription: "Source PRs remain open. Items in this PO return to the queue for a new PO. This document and its history are retained.", cancelReason: "Cancellation reason", cancelReasonRequired: "Enter a reason with at least 5 characters", cancelReference: "Cancellation reference (optional)", confirmCancel: "Confirm PO cancellation", cancelling: "Cancelling...", cancelSuccess: "PO cancelled. Its items can be ordered again.", cancelError: "Could not cancel this PO", cancelledTitle: "This PO has been cancelled", cancelledDescription: "This document cannot be used to order goods. Source PRs are retained.", cancelledAt: "Cancelled on", cancelledBy: "Cancelled by", conflict: "The data has changed. Load the latest data before continuing.", reload: "Load latest data", backToSources: "Back to PR selection",
     },
     purchaseOrders: {
+      mediaTitle: "PO item photos and attachments",
+      mediaDescription: "PO item photos are visible to suppliers through the share link. Document attachments are for internal use.",
+      mediaDocumentsTitle: "PO attachments (internal)",
+      addDocuments: "Choose PO attachments",
+      uploadMediaSuccess: "Attachments saved",
+      uploadMediaError: "Unable to upload attachments",
+      uploadingMedia: "Uploading attachments...",
       convert: "Convert PR to PO",
       createTitle: "Create POs by supplier",
       createDescription: "Prepare items from an approved PR. Add or remove items and adjust quantities and prices before creating POs by supplier.",
@@ -1413,13 +1454,20 @@ export const dictionaries = {
       cancelled: "Closed without receipt",
       remaining: "Outstanding",
       overReceived: "Overreceived",
-      receiveNow: "Receive this round",
+      receiveNow: "Actual quantity received",
+      receivingUnit: "Receiving unit",
+      receivingUnitRequired: "Enter a receiving unit",
+      receivingUnitLimit: "The receiving unit must be at most 50 characters",
+      equivalentQuantity: "Equivalent quantity in ordered unit",
+      equivalentQuantityHint: "Enter the received quantity converted to the ordered unit ({unit}). For example, if 1 box = 12 pieces, enter 12 pieces received and an equivalent of 1 box.",
+      metricEquivalentHint: "1 tonne = 1,000 kg. Exact conversions of up to 3 decimal places are suggested automatically and can be edited.",
+      equivalentQuantityRequired: "Enter a positive equivalent quantity in the ordered unit when receiving in a different unit",
       overReceiptWarning: "This receipt exceeds the outstanding quantity. Please provide a reason before saving.",
       overReceiptReason: "Overreceipt reason",
       overReceiptReasonPlaceholder: "For example: the vendor supplied extra units and we agreed to keep them",
       overReceiptReasonRequired: "Please provide an overreceipt reason with at least 5 characters",
       quantityRequired: "Enter a positive receipt quantity for at least one item",
-      invalidQuantity: "Quantities must be nonnegative whole numbers",
+      invalidQuantity: "Quantities must be nonnegative with at most 3 decimal places",
       quantityLimit: "The total received quantity cannot exceed 2,147,483,647",
       closedQuantityLocked: "An item with closed quantities can only be received up to its outstanding quantity",
       receiptSaved: "Receipt round saved",
@@ -1728,6 +1776,8 @@ export const dictionaries = {
       "กล่อง": "box",
       "ใบ": "sheet",
       "เมตร": "meter",
+      "ตัน": "tonne",
+      "กิโลกรัม": "kg",
     },
   },
 } as const;
@@ -1907,6 +1957,16 @@ const translatedMessages: Record<string, string> = {
   "ไม่พบรายการสินค้าใน PR นี้": "Item not found in this PR",
   "จำนวนต้องเป็นจำนวนเต็มที่มากกว่า 0":
     "Quantities must be positive whole numbers",
+  "จำนวนต้องมากกว่า 0 และมีทศนิยมไม่เกิน 3 ตำแหน่ง":
+    "Quantities must be positive with at most 3 decimal places",
+  "กรุณาระบุหน่วยรับสินค้า": "Enter a receiving unit",
+  "หน่วยรับสินค้าต้องไม่เกิน 50 ตัวอักษร": "The receiving unit must be at most 50 characters",
+  "กรุณาระบุจำนวนที่รับจริงเมื่อหน่วยรับสินค้าแตกต่างจากหน่วยสั่งซื้อ":
+    "Enter the actual received quantity when the receiving unit differs from the ordered unit",
+  "จำนวนที่รับจริงและจำนวนเทียบเท่าหน่วยสั่งซื้อต้องเท่ากันเมื่อใช้หน่วยเดียวกัน":
+    "Actual received and equivalent quantities must match when using the same unit",
+  "ไม่สามารถระบุจำนวนหรือหน่วยรับสินค้าสำหรับการปิดยอดค้างรับได้":
+    "Actual received quantity and unit cannot be entered for an outstanding closure",
   "จำนวนปิดยอดต้องไม่เกินยอดค้างรับ":
     "Closure quantities cannot exceed outstanding quantities",
   "ไม่สามารถรับสินค้าในส่วนที่ปิดยอดแล้วได้":
@@ -2028,6 +2088,12 @@ const translatedMessages: Record<string, string> = {
   "PO ต้องมีสินค้าอย่างน้อยหนึ่งรายการ": "A PO must contain at least one item",
   "PR นี้มี PO รอตรวจการแก้ไข กรุณาพิจารณาให้เสร็จก่อนรับสินค้า ยกเลิก หรือปิดงาน": "This PR has PO changes awaiting review. Resolve them before receiving goods, cancelling or completing the request.",
   "PR สถานะนี้ไม่สามารถพิจารณาการแก้ไข PO ได้": "PO changes cannot be reviewed while the PR is in this status",
+  "ขนาดไฟล์รวมต้องไม่เกิน 19 MB": "New files must total no more than 19 MB per save. Reduce the file sizes or count.",
+  "ข้อมูลรูปสินค้ากับรายการสินค้าไม่ตรงกัน": "Item photos do not match the request items",
+  "แนบรูปสินค้าได้สูงสุด 3 รูปต่อรายการ": "Up to 3 photos per item",
+  "แนบไฟล์ได้สูงสุด 5 ไฟล์": "Up to 5 document attachments per document",
+  "ไม่สามารถแก้ไขไฟล์แนบของ PO ในสถานะปัจจุบันได้": "PO attachments cannot be changed in the current status",
+  "กรุณาเลือกไฟล์แนบ": "Choose an attachment",
 };
 
 export function translateMessage(message: unknown, locale: Locale) {
@@ -2035,7 +2101,19 @@ export function translateMessage(message: unknown, locale: Locale) {
     return typeof message === "string" ? message : undefined;
   }
 
-  return translatedMessages[message] ?? message;
+  const translation = translatedMessages[message];
+  if (translation) return translation;
+
+  const invalidImage = message.match(/^ข้อมูลรูปภาพไม่ถูกต้อง: ([\s\S]+)$/);
+  if (invalidImage) return `Invalid image: ${invalidImage[1]}`;
+  const emptyFile = message.match(/^ไฟล์ ([\s\S]+) ว่างเปล่า$/);
+  if (emptyFile) return `File ${emptyFile[1]} is empty`;
+  const oversizedFile = message.match(/^ไฟล์ ([\s\S]+) มีขนาดเกิน 10 MB$/);
+  if (oversizedFile) return `File ${oversizedFile[1]} exceeds 10 MB`;
+  const unsupportedFile = message.match(/^ไม่รองรับประเภทไฟล์ ([\s\S]+)$/);
+  if (unsupportedFile) return `Unsupported file type: ${unsupportedFile[1]}`;
+
+  return message;
 }
 
 const translatedWorkflowText: Record<string, string> = {

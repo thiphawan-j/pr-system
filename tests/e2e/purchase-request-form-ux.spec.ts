@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { PurchaseRequestDetail } from "../../src/lib/types";
 import { createRequestViaApi, credentials, signIn, switchUser } from "./support";
 
 test("PR review is explicit, preserves edits after cancel, and retains them after a failed submit", async ({ page }) => {
@@ -90,6 +91,9 @@ test("mobile PR sections retain every field and distinguish a missing price from
   await expect(page.locator('input[name="items.0.itemName"]')).toBeVisible();
   await expect(page.locator('input[name="items.0.description"]')).toBeVisible();
   await expect(page.locator('input[name="items.0.supplierName"]')).toBeVisible();
+  const unitOptions = page.getByTestId("pr-item-row").first().locator("datalist[id$='-unit-options']");
+  await expect(unitOptions.locator('option[value="ตัน"]')).toHaveText("ตัน");
+  await expect(unitOptions.locator('option[value="กิโลกรัม"]')).toHaveText("กิโลกรัม (kg)");
   await expect(page.locator("#attachments")).toBeAttached();
   await expect(page.locator("#pr-form-review")).toContainText(/ยอดรวมเฉพาะรายการที่มีราคา|subtotal of priced items/i);
   await page.locator('input[name="items.0.unitPrice"]').fill("0");
@@ -120,6 +124,109 @@ test("adding and removing PR rows keeps the remaining item details on mobile", a
     await expect(items.first().locator(`input[name$=".${field}"]`)).toHaveValue(value);
   }
   await expect(items.first().locator('input[id$="-total"]')).toHaveValue(/37\.50/);
+});
+
+test("PR item photos follow their rows, document limits are separate, and edits retain saved photos", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto("/purchase-requests/new");
+  await page.locator("#reason").fill("Item photo and document attachment regression");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGNQSV5CU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAHTurD3A/tzhAAAAAElFTkSuQmCC", "base64");
+  const photo = (name: string) => ({ name, mimeType: "image/png", buffer: png });
+  const rows = page.getByTestId("pr-item-row");
+  await rows.first().locator('input[name$=".itemName"]').fill("Removed item");
+  await rows.first().locator('input[type="file"]').setInputFiles(photo("removed-item.png"));
+  await expect(rows.first()).toContainText("removed-item.png");
+  await page.getByRole("button", { name: /^(เพิ่มรายการ|Add item)$/i }).click();
+  const retained = rows.nth(1);
+  await retained.locator('input[name$=".itemName"]').fill("Retained item");
+  const retainedPicker = retained.locator('input[type="file"]');
+  await retainedPicker.setInputFiles({ name: "not-photo.txt", mimeType: "text/plain", buffer: Buffer.from("text") });
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: /JPEG, PNG, WebP, GIF/i })).toBeVisible();
+  await retainedPicker.setInputFiles(["overflow1.png", "overflow2.png", "overflow3.png", "overflow4.png"].map(photo));
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: /สูงสุด 3 รูป|up to 3 photos/i })).toBeVisible();
+  await expect(retained).not.toContainText("overflow1.png");
+  await retainedPicker.setInputFiles(["photo-a.png", "photo-b.png", "photo-c.png"].map(photo));
+  await expect(retained.getByRole("button", { name: /เลือกรูปสินค้า|choose item photos/i })).toBeDisabled();
+  await rows.first().getByRole("button", { name: /^(ลบรายการ|Remove item)$/i }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("photo-a.png");
+  await expect(rows.first()).not.toContainText("removed-item.png");
+
+  const largeFile = Buffer.alloc(10 * 1024 * 1024, 65);
+  await page.locator("#attachments").setInputFiles(["large-a.txt", "large-b.txt"].map((name) => ({ name, mimeType: "text/plain", buffer: largeFile })));
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: /ขนาดรวมไม่เกิน 19 MB|total no more than 19 MB/i })).toBeVisible();
+  await expect(page.getByText("large-a.txt", { exact: true })).toHaveCount(0);
+  const documents = Array.from({ length: 5 }, (_, index) => ({ name: `support-${index}.txt`, mimeType: "text/plain", buffer: Buffer.from("supporting document") }));
+  await page.locator("#attachments").setInputFiles([...documents, { ...documents[0]!, name: "sixth.txt" }]);
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: /เอกสารได้สูงสุด 5 ไฟล์|up to 5 document attachments/i })).toBeVisible();
+  await expect(page.getByText("sixth.txt", { exact: true })).toHaveCount(0);
+  await page.locator("#attachments").setInputFiles(documents);
+  await expect(page.getByRole("button", { name: /เลือกไฟล์หรือลากไฟล์มาวาง|choose files or drop them here/i })).toBeDisabled();
+  const createResponse = page.waitForResponse((response) => response.url().endsWith("/api/purchase-requests") && response.request().method() === "POST");
+  await page.getByRole("button", { name: /^(บันทึกร่าง|Save draft)$/i }).click();
+  expect((await createResponse).status()).toBe(200);
+  await expect(page).toHaveURL(/\/purchase-requests\/(?!new$)[^/?]+$/, { timeout: 20_000 });
+  const requestId = new URL(page.url()).pathname.split("/").at(-1)!;
+  const getRequest = async () => (await (await page.request.get(`/api/purchase-requests/${requestId}`)).json()) as PurchaseRequestDetail;
+  let request = await getRequest();
+  expect(request.items.map((item) => item.itemName)).toEqual(["Retained item"]);
+  expect(request.attachments.filter((attachment) => attachment.itemId === request.items[0]!.id).map((attachment) => attachment.originalName).sort()).toEqual(["photo-a.png", "photo-b.png", "photo-c.png"]);
+  expect(request.attachments.filter((attachment) => !attachment.itemId)).toHaveLength(5);
+  await expect(page.locator("article").filter({ hasText: "Retained item" })).toContainText("photo-b.png");
+  await expect(page.locator("aside").getByText("support-0.txt", { exact: true })).toBeVisible();
+  await expect(page.locator("aside").getByText("photo-b.png", { exact: true })).toHaveCount(0);
+  const originalTheme = await page.evaluate(() => localStorage.getItem("theme"));
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((value) => localStorage.setItem("theme", value), theme);
+      await page.reload();
+      await expect(page.locator("html")).toHaveClass(new RegExp(`(^|\\s)${theme}(\\s|$)`));
+      const preview = page.getByRole("button", { name: /(?:ดูตัวอย่าง|preview) photo-b\.png/i });
+      await expect(preview).toBeEnabled();
+      await preview.scrollIntoViewIfNeeded();
+      const thumbnail = preview.getByRole("img", { name: "photo-b.png" });
+      await expect.poll(() => thumbnail.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+      expect(await page.locator("html").evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      const name = `pr-photos-${viewport.width}x${viewport.height}-${theme}`;
+      await page.screenshot({ path: testInfo.outputPath(`${name}.png`), animations: "disabled" });
+      await preview.click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("photo-b.png");
+      const image = dialog.getByRole("img", { name: "photo-b.png" });
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+      await expect(dialog).toBeInViewport();
+      expect(await page.locator("html").evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await page.screenshot({ path: testInfo.outputPath(`${name}-preview.png`), animations: "disabled" });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate((value) => value === null ? localStorage.removeItem("theme") : localStorage.setItem("theme", value), originalTheme);
+  await page.reload();
+
+  await page.locator('a[href$="/edit"]').first().click();
+  const picker = page.getByTestId("item-photo-picker");
+  const choosePhotos = picker.getByRole("button", { name: /เลือกรูปสินค้า|choose item photos/i });
+  await expect(choosePhotos).toBeDisabled();
+  await picker.getByRole("button", { name: /(?:ลบไฟล์|remove file) photo-a\.png/i }).click();
+  await expect(choosePhotos).toBeEnabled();
+  await picker.locator('input[type="file"]').setInputFiles(photo("photo-d.png"));
+  await expect(choosePhotos).toBeDisabled();
+  const updateResponse = page.waitForResponse((response) => response.url().endsWith(`/api/purchase-requests/${requestId}`) && response.request().method() === "PATCH");
+  await page.getByRole("button", { name: /^(บันทึกร่าง|Save draft)$/i }).click();
+  expect((await updateResponse).status()).toBe(200);
+  await expect(page).toHaveURL(new RegExp(`/purchase-requests/${requestId}$`), { timeout: 20_000 });
+  request = await getRequest();
+  expect(request.attachments.filter((attachment) => attachment.itemId === request.items[0]!.id).map((attachment) => attachment.originalName).sort()).toEqual(["photo-b.png", "photo-c.png", "photo-d.png"]);
+  expect(request.attachments.filter((attachment) => !attachment.itemId)).toHaveLength(5);
+  await page.getByRole("link", { name: /^(คัดลอก PR|Copy PR)$/i }).click();
+  await expect(page).toHaveURL(/\/purchase-requests\/new\?copyFrom=/);
+  await expect(page.getByTestId("item-photo-picker")).not.toContainText("photo-b.png");
+  await expect(page.getByText("support-0.txt", { exact: true })).toHaveCount(0);
 });
 
 test("copying a PR prefills editable items but requires a new reason and creates a separate draft", async ({ page }) => {

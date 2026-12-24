@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
-import { translateMessage, translateWorkflowText } from "@/lib/i18n";
+import { getUnitLabel, translateMessage, translateWorkflowText } from "@/lib/i18n";
 import type { PurchaseRequestDetail } from "@/lib/types";
 
 type Receipt = PurchaseRequestDetail["receipts"][number];
@@ -103,12 +103,26 @@ export function ReceiptHistoryPanel({
               <p className="text-xs text-muted-foreground">{labels.recordedBy} {receipt.recordedBy.name} · {formatDateTime(receipt.createdAt, locale)}</p>
             </div>
             <ul className="mt-3 space-y-1 text-sm">
-              {receipt.items.map((item) => (
-                <li key={item.itemId} className="flex justify-between gap-3">
-                  <span>{item.itemName}</span>
-                  <span className="font-medium">{formatNumber(item.quantity, locale)}</span>
-                </li>
-              ))}
+              {receipt.items.map((item) => {
+                const isReceipt = receipt.action === "RECEIVED";
+                const orderedUnit = item.unit?.trim() ?? "";
+                const actualQuantity = isReceipt ? item.receivedQuantity ?? item.quantity : item.quantity;
+                const actualUnit = isReceipt ? item.receivedUnit?.trim() || orderedUnit : orderedUnit;
+                const converted = isReceipt && Boolean(orderedUnit && actualUnit !== orderedUnit);
+                return (
+                  <li key={item.itemId} className="flex justify-between gap-3">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{item.itemName}</span>
+                    <div className="min-w-0 text-right [overflow-wrap:anywhere]">
+                      <p className="font-medium">{formatNumber(actualQuantity, locale)}{actualUnit ? ` ${getUnitLabel(actualUnit, locale)}` : ""}</p>
+                      {converted ? (
+                        <p className="text-xs text-muted-foreground">
+                          {labels.equivalentQuantity}: {formatNumber(item.quantity, locale)} {getUnitLabel(orderedUnit, locale)}
+                        </p>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
             {receipt.comment ? <p className="mt-3 whitespace-pre-wrap text-sm"><span className="text-muted-foreground">{receipt.action === "CLOSE_REMAINDER" ? labels.closeReason : dictionary.common.comment}: </span>{translateWorkflowText(receipt.comment, locale)}</p> : null}
             {receipt.overReceiptReason ? <p className="mt-2 whitespace-pre-wrap text-sm text-amber-800 dark:text-amber-200">{labels.overReceiptReason}: {receipt.overReceiptReason}</p> : null}

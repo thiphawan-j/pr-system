@@ -166,7 +166,7 @@ test("Purchasing synchronizes prepared items to PR and PO with Timeline history 
   expect(received.items).toEqual(ordered.items);
   expect(received.totalAmount).toBe(ordered.totalAmount);
   expect(received.receivingItems.find((item) => item.id === addedSource.id)).toMatchObject({ receivedQuantity: 1, remainingQuantity: 1 });
-  expect(received.receipts[0]!.items).toContainEqual({ itemId: addedSource.id, itemName: addedName, quantity: 1 });
+  expect(received.receipts[0]!.items).toContainEqual(expect.objectContaining({ itemId: addedSource.id, itemName: addedName, quantity: 1 }));
   await authenticate(page, credentials.purchasing);
   expect((await getOrder(page, document.id)).items.find((item) => item.id === added.id))
     .toMatchObject({ receivedQuantity: 1, quantity: 2, unitPrice: 0, amount: 0 });

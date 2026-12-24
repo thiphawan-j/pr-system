@@ -25,7 +25,7 @@ export async function getRequest(page: Page, id: string) {
   return (await response.json()) as PurchaseRequestDetail;
 }
 
-export async function createOrderedRequest(page: Page, quantities = [100, 10]) {
+export async function createOrderedRequest(page: Page, quantities = [100, 10], unit = "ชิ้น") {
   const marker = uniqueValue("E2E-receipts");
   const response = await page.request.post("/api/purchase-requests", {
     multipart: {
@@ -38,7 +38,7 @@ export async function createOrderedRequest(page: Page, quantities = [100, 10]) {
         items: quantities.map((quantity, index) => ({
           itemName: `${marker} item ${index + 1}`,
           quantity,
-          unit: "ชิ้น",
+          unit,
           unitPrice: 10,
           amount: quantity * 10,
         })),
@@ -69,7 +69,12 @@ export async function createOrderedRequest(page: Page, quantities = [100, 10]) {
 export function receive(
   page: Page,
   request: PurchaseRequestDetail,
-  items: Array<{ itemId: string; quantity: number }>,
+  items: Array<{
+    itemId: string;
+    quantity: number;
+    receivedQuantity?: number;
+    receivedUnit?: string;
+  }>,
   extra: Record<string, unknown> = {},
 ) {
   return page.request.post(`/api/purchase-requests/${request.id}/receipts`, {

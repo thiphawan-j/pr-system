@@ -8,6 +8,7 @@ import { isPurchasing } from "@/server/auth/authorization";
 import { companyIdentitySchema } from "@/server/company/company.schemas";
 import { getDb } from "@/server/db";
 import { assertCanViewOrderSources, canReviewOrderSources, orderSources } from "@/server/purchase-orders/purchase-order-access";
+import { activePurchaseOrderAttachmentWhere, purchaseOrderAttachmentSelect, toPurchaseOrderAttachmentItem } from "@/server/purchase-orders/purchase-order-attachment.service";
 import { AppError } from "@/server/shared/errors";
 import { supplierContactSchema } from "@/server/suppliers/supplier.schemas";
 import { z } from "zod";
@@ -28,6 +29,7 @@ export async function getPurchaseOrderById(id: string, session: SessionUser): Pr
       purchaseRequest: { select: sourceSelect },
       purchaseRequests: { select: sourceSelect, orderBy: { id: "asc" } },
       cancelledBy: { select: { id: true, name: true } },
+      attachments: { where: activePurchaseOrderAttachmentWhere(id), select: purchaseOrderAttachmentSelect, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       items: { orderBy: { position: "asc" }, include: { _count: { select: { receiptItems: true } } } },
       changes: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], include: {
         submittedBy: { select: { id: true, name: true } }, reviewedBy: { select: { id: true, name: true } },
@@ -46,7 +48,7 @@ export async function getPurchaseOrderById(id: string, session: SessionUser): Pr
   const canCancel = order.status === "ISSUED" && isPurchasing(session) && !pending
     && sources.every((request) => request.status === "ORDERED" || request.status === "COMPLETED"
       && order.items.every((item) => item.sourcePurchaseRequestId !== request.id))
-    && order.items.every((item) => item.receivedQuantity === 0 && item.closedQuantity === 0 && item._count.receiptItems === 0);
+    && order.items.every((item) => item.receivedQuantity.equals(0) && item.closedQuantity.equals(0) && item._count.receiptItems === 0);
   const sourceDetails = sources.map((request) => ({
     id: request.id, prNumber: request.prNumber, department: request.department,
     requesterName: request.requester.name, requesterId: request.requesterId, status: request.status, receiptVersion: request.receiptVersion,
@@ -57,6 +59,7 @@ export async function getPurchaseOrderById(id: string, session: SessionUser): Pr
   const hasDiscountMetadata = order.discountType !== "NONE" || !order.discountValue.equals(0) || order.items.some((item) => item.discountType !== "NONE" || !item.discountValue.equals(0) || !item.orderDiscountAmount.equals(0));
   const hasTaxMetadata = hasDiscountMetadata || order.taxMode !== "UNSPECIFIED" || !order.vatRate.equals(7) || order.items.some((item) => item.taxMode !== null);
   return {
+    attachments: order.attachments.map(toPurchaseOrderAttachmentItem),
     ...(hasTaxMetadata ? { taxMode: order.taxMode, vatRate: Number(order.vatRate), subtotalAmount: tax.subtotalAmount, netAmount: tax.netAmount, taxAmount: tax.taxAmount, hasUnspecifiedTax: tax.hasUnspecifiedTax } : {}),
     ...(hasDiscountMetadata ? { discountType: order.discountType, discountValue: Number(order.discountValue), itemDiscountAmount: tax.itemDiscountAmount, orderDiscountAmount: tax.orderDiscountAmount, discountAmount: tax.discountAmount, discountedSubtotalAmount: tax.discountedSubtotalAmount } : {}),
     buyerCompany: buyerCompany.success ? buyerCompany.data : null,
@@ -108,7 +111,7 @@ export async function getPurchaseOrderById(id: string, session: SessionUser): Pr
           netAmount: line.netAmount, taxAmount: line.taxAmount, totalWithTax: line.totalAmount,
         } : {}),
         ...(hasDiscountMetadata ? { discountType: item.discountType, discountValue: Number(item.discountValue), orderDiscountAmount: line.orderDiscountAmount, itemDiscountAmount: line.itemDiscountAmount, discountAmount: line.discountAmount, discountedAmount: line.discountedAmount } : {}),
-        receivedQuantity: item.receivedQuantity, closedQuantity: item.closedQuantity,
+        receivedQuantity: Number(item.receivedQuantity), closedQuantity: Number(item.closedQuantity),
       };
     }),
   };

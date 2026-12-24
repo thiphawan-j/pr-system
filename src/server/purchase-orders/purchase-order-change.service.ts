@@ -6,6 +6,7 @@ import { ApprovalAction, Prisma } from "@prisma/client";
 import { calculatePurchaseOrderPricing, calculateTaxLine } from "@/lib/purchase-order-tax";
 import { toBangkokDateValue } from "@/lib/format";
 import type { PurchaseOrderSnapshot, SessionUser } from "@/lib/types";
+import { deleteSavedAttachmentFiles } from "@/server/attachments/attachment.service";
 import { isPurchasing } from "@/server/auth/authorization";
 import { getDb } from "@/server/db";
 import { createNotifications } from "@/server/notifications/notification.service";
@@ -94,7 +95,7 @@ function validateItems(order: Order, after: PurchaseOrderSnapshot) {
   const oldItems = new Map(order.items.map((item) => [item.id, item]));
   const ids = after.items.flatMap((item) => item.id ? [item.id] : []);
   invariant(new Set(ids).size === ids.length, "รายการสินค้าซ้ำกัน", 400);
-  const hasReceived = order.items.some((item) => item.receivedQuantity || item.closedQuantity);
+  const hasReceived = order.items.some((item) => item.receivedQuantity.gt(0) || item.closedQuantity.gt(0));
   if (hasReceived) {
     invariant(order.supplierId === after.supplierId && order.supplierName === after.supplierName && order.supplierTaxId === after.supplierTaxId,
       "ไม่สามารถเปลี่ยนผู้ขายของ PO ที่มีการรับสินค้าหรือปิดยอดแล้ว", 400);
@@ -120,8 +121,8 @@ function validateItems(order: Order, after: PurchaseOrderSnapshot) {
     const original = oldItems.get(item.id);
     invariant(original, "ไม่พบรายการสินค้าใน PO นี้", 400);
     const { receivedQuantity, closedQuantity } = original;
-    const settled = receivedQuantity + closedQuantity;
-    if (settled > 0) {
+    const settled = receivedQuantity.plus(closedQuantity);
+    if (settled.gt(0)) {
       invariant((item.discountType ?? "NONE") === original.discountType && new Prisma.Decimal(item.discountValue ?? 0).equals(original.discountValue),
         "ไม่สามารถเปลี่ยนส่วนลดของสินค้าที่รับหรือปิดยอดแล้ว", 400);
       invariant(new Prisma.Decimal(item.orderDiscountAmount ?? 0).equals(original.orderDiscountAmount),
@@ -132,7 +133,7 @@ function validateItems(order: Order, after: PurchaseOrderSnapshot) {
       invariant((item.taxMode ?? after.taxMode ?? "UNSPECIFIED") === (original.taxMode ?? order.taxMode) &&
         new Prisma.Decimal(after.vatRate ?? 7).equals(order.vatRate),
       "ไม่สามารถเปลี่ยนรูปแบบภาษีหรืออัตรา VAT ของสินค้าที่รับหรือปิดยอดแล้ว", 400);
-      invariant(item.quantity === original.quantity || item.quantity >= settled,
+      invariant(item.quantity === original.quantity || settled.lte(item.quantity),
         "จำนวนใหม่ต้องไม่น้อยกว่าจำนวนที่รับและปิดยอดแล้ว", 400);
     }
   }
@@ -140,7 +141,7 @@ function validateItems(order: Order, after: PurchaseOrderSnapshot) {
     if (!ids.includes(original.id)) {
       invariant(orderSources(order).find((source) => source.id === original.sourcePurchaseRequestId)?.status !== "COMPLETED",
         "ไม่สามารถลบรายการของ PR ที่ปิดงานแล้ว", 400);
-      invariant(original.receivedQuantity === 0 && original.closedQuantity === 0,
+      invariant(original.receivedQuantity.equals(0) && original.closedQuantity.equals(0),
         "ไม่สามารถลบสินค้าที่รับหรือปิดยอดแล้ว", 400);
     }
   }
@@ -312,14 +313,19 @@ async function applySnapshot(transaction: Prisma.TransactionClient, order: Order
       "ผู้ขายที่เลือกถูกปิดใช้งานแล้ว กรุณาปฏิเสธและส่งฉบับแก้ไขใหม่", 400);
   }
   const oldIds = new Set(after.items.flatMap((item) => item.id ? [item.id] : []));
+  const removedPhotos: { storagePath: string }[] = [];
   for (const old of order.items) {
     if (!oldIds.has(old.id)) {
+      const photoWhere = { purchaseOrderItemId: old.id };
+      removedPhotos.push(...await transaction.purchaseOrderAttachment.findMany({ where: photoWhere, select: { storagePath: true } }));
+      await transaction.purchaseOrderAttachment.deleteMany({ where: photoWhere });
       await transaction.purchaseOrderItem.delete({ where: { id: old.id } });
       if (old.purchaseRequestItemId) {
         invariant(await transaction.purchaseOrderItem.count({ where: { purchaseRequestItemId: old.purchaseRequestItemId, purchaseOrder: { status: "ISSUED" } } }) === 0,
           "รายการ PR นี้ถูกใช้ใน PO อื่นแล้ว", 409);
         // Cancelled documents retain their own immutable commercial snapshots.
         await transaction.purchaseOrderItem.updateMany({ where: { purchaseRequestItemId: old.purchaseRequestItemId, purchaseOrder: { status: "CANCELLED" } }, data: { purchaseRequestItemId: null } });
+        removedPhotos.push(...await transaction.purchaseRequestAttachment.findMany({ where: { purchaseRequestItemId: old.purchaseRequestItemId }, select: { storagePath: true } }));
         await transaction.purchaseRequestItem.delete({ where: { id: old.purchaseRequestItemId } });
       }
     }
@@ -368,13 +374,14 @@ async function applySnapshot(transaction: Prisma.TransactionClient, order: Order
     revision: { increment: 1 },
   } });
   await refreshPurchaseRequestsAfterOrderChange(transaction, orderSources(order).map((source) => source.id));
+  return removedPhotos;
 }
 
 export async function reviewPurchaseOrderChange(id: string, changeId: string, session: SessionUser, input: PurchaseOrderChangeReviewInput) {
   assertLegacyProcurementWriter();
   // Fail before a decision commits if this account has lost document visibility.
   await getPurchaseOrderById(id, session);
-  const order = await getDb().$transaction(async (transaction) => {
+  const { order, removedPhotos } = await getDb().$transaction(async (transaction) => {
     const current = await lockedOrder(transaction, id);
     assertCanViewOrderSources(session, orderSources(current));
     const change = await transaction.purchaseOrderChange.findFirst({ where: { id: changeId, purchaseOrderId: id } });
@@ -387,8 +394,9 @@ export async function reviewPurchaseOrderChange(id: string, changeId: string, se
     invariant(current.status === "ISSUED" && orderSources(current).every((source) => source.status === "ORDERED" || source.status === "COMPLETED"), "PR สถานะนี้ไม่สามารถพิจารณาการแก้ไข PO ได้", 400);
     invariant(current.version === input.expectedVersion && change.status === "PENDING", "PO มีการเปลี่ยนแปลง กรุณาโหลดข้อมูลใหม่", 409);
     const after = change.after as unknown as PurchaseOrderSnapshot;
+    let removedPhotos: { storagePath: string }[] = [];
     if (input.action === "APPROVED") {
-      await applySnapshot(transaction, current, after);
+      removedPhotos = await applySnapshot(transaction, current, after);
       // A former supplier's capability must never expose another supplier's
       // order, even if a later amendment changes the supplier back again.
       if (purchaseOrderSupplierKey(current) !== purchaseOrderSupplierKey(after)) {
@@ -405,8 +413,9 @@ export async function reviewPurchaseOrderChange(id: string, changeId: string, se
     await recordChangeTimeline(transaction, current, session, change.before as unknown as PurchaseOrderSnapshot, after,
       change.reason, input.action === "APPROVED" ? "อนุมัติแก้ไข PO" : withdraw ? "ถอนคำขอแก้ไข PO" : "ไม่อนุมัติแก้ไข PO",
       input.comment, input.action !== "APPROVED");
-    return current;
+    return { order: current, removedPhotos };
   }, { timeout: 15000 });
+  await deleteSavedAttachmentFiles(removedPhotos);
   await sendChangeNotification([order.createdById, ...order.changes.map((change) => change.submittedById)], order,
     input.action === "APPROVED" ? "อนุมัติการแก้ไข PO แล้ว" : "ฉบับแก้ไข PO ถูกปฏิเสธหรือถอนแล้ว", `${order.poNumber}${input.comment ? `: ${input.comment}` : ""}`);
   await createNotifications(orderSources(order).map((source) => ({

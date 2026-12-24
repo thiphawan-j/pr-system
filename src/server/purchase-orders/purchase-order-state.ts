@@ -33,8 +33,8 @@ export async function refreshPurchaseRequestsAfterOrderChange(
     const assigned = new Set(lines.flatMap((line) => line.purchaseRequestItemId ? [line.purchaseRequestItemId] : []));
     const pending = request.items.filter((item) => !assigned.has(item.id));
     const allSettled = (request.items.length > 0 || lines.length > 0)
-      && lines.every((line) => line.receivedQuantity + line.closedQuantity >= line.quantity)
-      && pending.every((item) => item.receivedQuantity + item.closedQuantity >= item.quantity);
+      && lines.every((line) => line.receivedQuantity.plus(line.closedQuantity).gte(line.quantity))
+      && pending.every((item) => item.receivedQuantity.plus(item.closedQuantity).gte(item.quantity));
     const totalAmount = request.items.reduce((sum, item) => sum.plus(calculateTaxLine(
       item.amount.toString(), item.taxMode, Number(item.vatRate), {
         discountType: item.discountType, discountValue: Number(item.discountValue), orderDiscountAmount: Number(item.orderDiscountAmount),

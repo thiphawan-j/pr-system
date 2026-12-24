@@ -36,7 +36,7 @@ export async function cancelPurchaseOrder(id: string, session: SessionUser, inpu
     invariant(sources.every((source) => source.status === "ORDERED" || source.status === "COMPLETED"
       && current.items.every((item) => item.sourcePurchaseRequestId !== source.id)), "สถานะ PR ต้นทางไม่อนุญาตให้ยกเลิก PO", 400);
     invariant(current.changes.length === 0, "กรุณาพิจารณาการแก้ไข PO ให้เสร็จก่อนยกเลิก", 409);
-    invariant(current.items.every((item) => item.receivedQuantity === 0 && item.closedQuantity === 0 && item._count.receiptItems === 0),
+    invariant(current.items.every((item) => item.receivedQuantity.equals(0) && item.closedQuantity.equals(0) && item._count.receiptItems === 0),
       "ไม่สามารถยกเลิก PO ที่มีการรับสินค้าหรือปิดยอดแล้ว กรุณาปิดยอดคงเหลือแทน", 400);
     await transaction.purchaseOrder.update({ where: { id }, data: {
       status: "CANCELLED", cancelledAt: new Date(), cancelledById: session.id,

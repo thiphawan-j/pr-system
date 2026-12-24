@@ -17,6 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { formatFileSize } from "@/lib/format";
+import { isPhotoMimeType } from "@/lib/attachment-limits";
 import type { PurchaseRequestAttachmentItem } from "@/lib/types";
 
 type AttachmentPreviewButtonProps = {
@@ -32,7 +33,7 @@ type PreviewKind = "image" | "pdf" | "text" | "unsupported";
 const textPreviewMimeTypes = new Set(["text/plain", "text/csv"]);
 
 function getPreviewKind(mimeType: string): PreviewKind {
-  if (mimeType.startsWith("image/")) {
+  if (isPhotoMimeType(mimeType)) {
     return "image";
   }
 

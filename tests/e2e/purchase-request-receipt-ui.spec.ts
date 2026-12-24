@@ -194,6 +194,157 @@ test("a stale browser receipt refreshes outstanding defaults without duplicating
   expect(request.receipts.map((receipt) => receipt.items[0]!.quantity)).toEqual([40, 60]);
 });
 
+test("receiving and closing support quantities with three decimal places", async ({ page }) => {
+  await authenticate(page);
+  let request = await createOrderedRequest(page, [1]);
+  const itemId = request.items[0]!.id;
+  const receiptPath = `/purchase-requests/${request.id}/receipts`;
+  await page.goto(`/purchase-requests/${request.id}`);
+  const quantity = page.locator(`#receipt-quantity-${itemId}`);
+  const saveReceipt = page.getByRole("button", { name: receiveButton });
+  await expect(quantity).toHaveAttribute("step", "0.001");
+  await quantity.fill("0.1234");
+  await saveReceipt.click();
+  await expect(page.getByRole("alert").filter({
+    hasText: /ทศนิยมไม่เกิน 3 ตำแหน่ง|at most 3 decimal places/i,
+  })).toBeVisible();
+  expect((await getRequest(page, request.id)).receiptVersion).toBe(request.receiptVersion);
+
+  for (const [amount, remaining] of [["0.123", "0.877"], ["0.456", "0.421"]]) {
+    await quantity.fill(amount);
+    await expect(page.locator("#over-receipt-reason")).toHaveCount(0);
+    await page.locator("#round-receipt-number").fill(`DECIMAL-${amount}`);
+    const response = postResponse(page, receiptPath);
+    await saveReceipt.click();
+    await expectStatus(await response, 200);
+    await expect(quantity).toHaveValue(remaining);
+    await expect(historyPanel(page)).toContainText(amount);
+  }
+
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ receivedQuantity: 0.579, remainingQuantity: 0.421 });
+  await authenticate(page, credentials.purchasing);
+  await page.goto(`/purchase-requests/${request.id}`);
+  const closeQuantity = page.locator(`#close-quantity-${itemId}`);
+  await expect(closeQuantity).toHaveAttribute("step", "0.001");
+  await expect(closeQuantity).toHaveValue("0.421");
+  await page.locator("#close-remainder-reason").fill("The remaining fractional quantity will not be delivered");
+  const response = postResponse(page, receiptPath);
+  await page.getByRole("button", { name: closeButton }).click();
+  await expectStatus(await response, 200);
+  await expect(page.locator("#receipt-reference-panel")).toBeVisible();
+  await expect(historyPanel(page)).toContainText("0.421");
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ receivedQuantity: 0.579, closedQuantity: 0.421, remainingQuantity: 0 });
+  expect(request.receipts.map((receipt) => receipt.items[0]!.quantity)).toEqual([0.123, 0.456, 0.421]);
+});
+
+test("changing the receiving unit requires and records the equivalent ordered quantity", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await authenticate(page);
+  let request = await createOrderedRequest(page, [2]);
+  const itemId = request.items[0]!.id;
+  await page.goto(`/purchase-requests/${request.id}`);
+  const quantity = page.locator(`#receipt-quantity-${itemId}`);
+  const unit = page.locator(`#receipt-unit-${itemId}`);
+  const equivalent = page.locator(`#receipt-equivalent-quantity-${itemId}`);
+  const saveReceipt = page.getByRole("button", { name: receiveButton });
+  await expect(unit).toHaveValue("ชิ้น");
+  await expect(equivalent).toHaveCount(0);
+  await unit.fill("กล่อง");
+  await quantity.fill("0.125");
+  await expect(equivalent).toBeVisible();
+  await expect(equivalent).toHaveValue("");
+  await saveReceipt.click();
+  await expect(page.getByRole("alert").filter({
+    hasText: /กรุณาระบุจำนวนเทียบหน่วยสั่งซื้อ|enter a positive equivalent quantity/i,
+  })).toBeVisible();
+  expect((await getRequest(page, request.id)).receiptVersion).toBe(request.receiptVersion);
+
+  await equivalent.fill("2.5");
+  await expect(page.locator("#over-receipt-reason")).toBeVisible();
+  await quantity.fill("0.124");
+  await expect(equivalent).toHaveValue("");
+  await quantity.fill("0.125");
+  await equivalent.fill("1.5");
+  await expect(page.locator("#over-receipt-reason")).toHaveCount(0);
+  const response = postResponse(page, `/purchase-requests/${request.id}/receipts`);
+  await saveReceipt.click();
+  await expectStatus(await response, 200);
+  await expect(quantity).toHaveValue("0.5");
+  await expect(unit).toHaveValue("ชิ้น");
+  await expect(equivalent).toHaveCount(0);
+  await expect(historyPanel(page)).toContainText("0.125 กล่อง");
+  await expect(historyPanel(page)).toContainText("จำนวนเทียบหน่วยสั่งซื้อ: 1.5 ชิ้น");
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ quantity: 2, unit: "ชิ้น", receivedQuantity: 1.5, remainingQuantity: 0.5 });
+  expect(request.receipts[0]!.items[0]).toMatchObject({ quantity: 1.5, unit: "ชิ้น", receivedQuantity: 0.125, receivedUnit: "กล่อง" });
+
+  const englishResponse = page.waitForResponse((response) => response.url().endsWith("/api/locale") && response.request().method() === "POST");
+  await page.getByRole("button", { name: "ภาษา: English" }).click();
+  await expectStatus(await englishResponse, 200);
+  await expect(historyPanel(page)).toContainText("0.125 box");
+  await expect(historyPanel(page)).toContainText("Equivalent quantity in ordered unit: 1.5 piece");
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("metric receiving suggests exact equivalents for 90 tonnes received in kilograms", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await authenticate(page);
+  let request = await createOrderedRequest(page, [90], "ตัน");
+  const itemId = request.items[0]!.id;
+  const receiptPath = `/purchase-requests/${request.id}/receipts`;
+  await page.goto(`/purchase-requests/${request.id}`);
+  const quantity = page.locator(`#receipt-quantity-${itemId}`);
+  const unit = page.locator(`#receipt-unit-${itemId}`);
+  const equivalent = page.locator(`#receipt-equivalent-quantity-${itemId}`);
+  const saveReceipt = page.getByRole("button", { name: receiveButton });
+  await expect(unit).toHaveValue("ตัน");
+  await expect(page.locator('#receipt-unit-options option[value="ตัน"]')).toBeAttached();
+  await expect(page.locator('#receipt-unit-options option[value="กิโลกรัม"]')).toHaveText("กิโลกรัม (kg)");
+  await unit.fill("kg");
+  await quantity.fill("89975.001");
+  await expect(equivalent).toHaveValue("");
+  await quantity.fill("91000");
+  await expect(equivalent).toHaveValue("91");
+  await expect(page.locator("#over-receipt-reason")).toBeVisible();
+  await quantity.fill("89975");
+  await expect(equivalent).toHaveValue("89.975");
+  await expect(equivalent).toHaveAccessibleDescription(/1 ตัน = 1,000 kg/);
+  await equivalent.fill("89.974");
+  await expect(equivalent).toHaveValue("89.974");
+  await unit.fill("กล่อง");
+  await expect(equivalent).toHaveValue("");
+  await unit.fill("kg");
+  await expect(equivalent).toHaveValue("89.975");
+  await expect(page.locator("#over-receipt-reason")).toHaveCount(0);
+  await page.locator("#round-receipt-number").fill("METRIC-FIRST");
+  let response = postResponse(page, receiptPath);
+  await saveReceipt.click();
+  await expectStatus(await response, 200);
+  await expect(quantity).toHaveValue("0.025");
+  await expect(unit).toHaveValue("ตัน");
+  await expect(historyPanel(page)).toContainText("89,975 kg");
+  await expect(historyPanel(page)).toContainText("จำนวนเทียบหน่วยสั่งซื้อ: 89.975 ตัน");
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ quantity: 90, receivedQuantity: 89.975, remainingQuantity: 0.025, unit: "ตัน" });
+  expect(request.receipts[0]!.items[0]).toMatchObject({ quantity: 89.975, unit: "ตัน", receivedQuantity: 89975, receivedUnit: "kg" });
+
+  await unit.fill("กิโลกรัม");
+  await quantity.fill("25");
+  await expect(equivalent).toHaveValue("0.025");
+  await expect(page.locator("#over-receipt-reason")).toHaveCount(0);
+  await page.locator("#round-receipt-number").fill("METRIC-FINAL");
+  response = postResponse(page, receiptPath);
+  await saveReceipt.click();
+  await expectStatus(await response, 200);
+  await expect(quantity).toHaveValue("0");
+  await expect(historyPanel(page)).toContainText("25 กิโลกรัม (kg)");
+  request = await getRequest(page, request.id);
+  expect(request.items[0]).toMatchObject({ receivedQuantity: 90, remainingQuantity: 0, overReceivedQuantity: 0 });
+  expect(request.receipts[1]!.items[0]).toMatchObject({ quantity: 0.025, unit: "ตัน", receivedQuantity: 25, receivedUnit: "กิโลกรัม" });
+});
+
 test("closing rejects zero and excessive quantities, then preserves a partial closure after reload", async ({ page }) => {
   await authenticate(page);
   let request = await createOrderedRequest(page, [100]);
