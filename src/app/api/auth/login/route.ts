@@ -18,13 +18,13 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const credentials = loginSchema.parse(body);
-    const sessionUser = await authenticateUser(
+    const { user, sessionVersion } = await authenticateUser(
       credentials.identifier,
       credentials.password,
     );
 
-    const token = await signSession(sessionUser);
-    const response = NextResponse.json({ user: sessionUser });
+    const token = await signSession(user, sessionVersion);
+    const response = NextResponse.json({ user });
 
     response.cookies.set({
       ...getSessionCookieConfig(),

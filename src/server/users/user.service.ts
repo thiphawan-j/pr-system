@@ -193,7 +193,7 @@ export async function authenticateUser(identifier: string, password: string) {
     throw new AppError("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง", 401);
   }
 
-  return toSessionUser(matchedUser);
+  return { user: toSessionUser(matchedUser), sessionVersion: matchedUser.sessionVersion };
 }
 
 export async function findUserById(userId: string) {
@@ -209,13 +209,13 @@ export async function findUserById(userId: string) {
   return toSessionUser(user);
 }
 
-export async function findActiveUserById(userId: string) {
+export async function findActiveUserById(userId: string, sessionVersion: number) {
   const db = getDb();
   const user = await db.user.findUnique({
     where: { id: userId },
   });
 
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || user.sessionVersion !== sessionVersion) {
     return null;
   }
 
@@ -416,7 +416,7 @@ export async function resetUserPasswordByAdmin(
 
   await db.user.update({
     where: { id: existingUser.id },
-    data: { passwordHash },
+    data: { passwordHash, sessionVersion: { increment: 1 } },
   });
 }
 
@@ -448,7 +448,7 @@ export async function setUserActiveStatus(
 
   const updatedUser = await db.user.update({
     where: { id: existingUser.id },
-    data: { isActive },
+    data: { isActive, sessionVersion: isActive ? undefined : { increment: 1 } },
   });
 
   return toAdminUserItem(updatedUser);
@@ -487,8 +487,11 @@ export async function changeOwnPassword(
 
   const passwordHash = await hashPassword(input.newPassword);
 
-  await db.user.update({
-    where: { id: user.id },
-    data: { passwordHash },
+  // A concurrent reset or deactivation must not be overwritten by an older request.
+  const [updated] = await db.user.updateManyAndReturn({
+    where: { id: user.id, isActive: true, sessionVersion: user.sessionVersion },
+    data: { passwordHash, sessionVersion: { increment: 1 } },
   });
+  if (!updated) throw new AppError("กรุณาเข้าสู่ระบบก่อนใช้งาน", 401);
+  return { user: toSessionUser(updated), sessionVersion: updated.sessionVersion };
 }

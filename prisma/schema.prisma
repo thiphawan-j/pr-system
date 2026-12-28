@@ -115,6 +115,7 @@ model User {
   phone                         String?                     @unique
   email                         String                      @unique
   passwordHash                  String
+  sessionVersion                Int                         @default(0)
   isActive                      Boolean                     @default(true)
   department                    String
   role                          Role

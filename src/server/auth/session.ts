@@ -21,8 +21,8 @@ function getJwtSecret() {
   return new TextEncoder().encode(secret);
 }
 
-export async function signSession(user: SessionUser) {
-  return new SignJWT(user)
+export async function signSession(user: SessionUser, sessionVersion: number) {
+  return new SignJWT({ ...user, sv: sessionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${sessionDurationInSeconds}s`)
@@ -31,9 +31,14 @@ export async function signSession(user: SessionUser) {
 
 export async function verifySession(token: string) {
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
+    const { payload } = await jwtVerify(token, getJwtSecret(), { algorithms: ["HS256"] });
+    const sessionVersion = payload.sv === undefined ? 0 : payload.sv;
+    if (typeof sessionVersion !== "number" || !Number.isSafeInteger(sessionVersion) || sessionVersion < 0) {
+      return null;
+    }
 
     return {
+      sessionVersion,
       id: String(payload.id),
       employeeCode: String(payload.employeeCode),
       name: String(payload.name),
@@ -43,7 +48,7 @@ export async function verifySession(token: string) {
       department: String(payload.department),
       role: payload.role as SessionUser["role"],
       title: payload.title ? String(payload.title) : null,
-    } satisfies SessionUser;
+    } satisfies SessionUser & { sessionVersion: number };
   } catch {
     return null;
   }
@@ -57,14 +62,13 @@ export const getCurrentSession = cache(async () => {
     return null;
   }
 
-  const session = await verifySession(token);
-
-  if (!session) {
-    return null;
-  }
-
-  return findActiveUserById(session.id);
+  return getSessionFromToken(token);
 });
+
+export async function getSessionFromToken(token: string) {
+  const session = await verifySession(token);
+  return session ? findActiveUserById(session.id, session.sessionVersion) : null;
+}
 
 export async function requireSession() {
   const session = await getCurrentSession();
