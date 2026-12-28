@@ -160,8 +160,7 @@ async function assertActiveAdminWillRemain(input: {
   }
 }
 
-export async function authenticateUser(identifier: string, password: string) {
-  const db = getDb();
+export async function authenticateUser(identifier: string, password: string, db: Prisma.TransactionClient = getDb()) {
   const normalizedIdentifier = identifier.trim();
   const normalizedPhone = normalizePhone(normalizedIdentifier);
   const where: Prisma.UserWhereInput[] = [

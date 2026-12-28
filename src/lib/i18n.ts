@@ -2105,6 +2105,9 @@ export function translateMessage(message: unknown, locale: Locale) {
   const translation = translatedMessages[message];
   if (translation) return translation;
 
+  const rateLimit = message.match(/^พยายามเข้าสู่ระบบหลายครั้งเกินไป กรุณารอ (\d+) นาทีแล้วลองใหม่$/);
+  if (rateLimit) return `Too many sign-in attempts. Wait ${rateLimit[1]} minute${rateLimit[1] === "1" ? "" : "s"} and try again.`;
+
   const invalidImage = message.match(/^ข้อมูลรูปภาพไม่ถูกต้อง: ([\s\S]+)$/);
   if (invalidImage) return `Invalid image: ${invalidImage[1]}`;
   const emptyFile = message.match(/^ไฟล์ ([\s\S]+) ว่างเปล่า$/);

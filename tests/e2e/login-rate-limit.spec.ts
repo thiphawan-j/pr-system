@@ -1,0 +1,64 @@
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { credentials } from "./support";
+
+// Failure counters survive seed resets and retries. Give each test its own
+// documentation-only address so repeated runs can share the same database.
+function testIp() {
+  const suffix = randomBytes(4).toString("hex");
+  return `2001:db8:${suffix.slice(0, 4)}:${suffix.slice(4)}::1`;
+}
+
+test("five failed logins lock only the normalized identifier and client IP", async ({ request }) => {
+  test.setTimeout(90_000);
+  const ip = testIp();
+  const login = (identifier: string, password: string, forwarded: string) =>
+    request.post("/api/auth/login", {
+      headers: { "X-Forwarded-For": forwarded },
+      data: { identifier, password },
+    });
+
+  // Different leftmost values must not create different counters.
+  for (let i = 0; i < 5; i++) {
+    const response = await login(i % 2 ? " SOMCHAI " : "somchai", "WrongPassw0rd!", `198.51.100.${i + 1}, ${ip}`);
+    expect(response.status()).toBe(401);
+    expect((await response.json()).error).toBe("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง");
+  }
+  const blocked = await login("somchai", credentials.employee.password, ip);
+  expect(blocked.status()).toBe(429);
+  const retry = Number(blocked.headers()["retry-after"]);
+  expect(retry).toBeGreaterThan(0);
+  expect(retry).toBeLessThanOrEqual(900);
+  expect((await blocked.json()).error).toMatch(/พยายามเข้าสู่ระบบหลายครั้งเกินไป กรุณารอ \d+ นาทีแล้วลองใหม่/);
+  expect((await login(credentials.employee2.identifier, credentials.employee2.password, ip)).status()).toBe(200);
+  expect((await login(credentials.employee.identifier, credentials.employee.password, testIp())).status()).toBe(200);
+});
+
+test("parallel requests count exactly five failures and block the rest", async ({ request }) => {
+  test.setTimeout(90_000);
+  const ip = testIp();
+  const responses = await Promise.all(Array.from({ length: 7 }, () =>
+    request.post("/api/auth/login", {
+      headers: { "X-Forwarded-For": ip },
+      data: { identifier: "unknown-parallel-user", password: "WrongPassw0rd!" },
+    }),
+  ));
+  expect(responses.map((response) => response.status()).sort()).toEqual([401, 401, 401, 401, 401, 429, 429]);
+});
+
+test("successful login clears only the pair and the IP limit still applies", async ({ request }) => {
+  test.setTimeout(90_000);
+  const ip = testIp();
+  const login = (identifier: string, password = "WrongPassw0rd!") => request.post("/api/auth/login", {
+    headers: { "X-Forwarded-For": ip }, data: { identifier, password },
+  });
+  const { identifier, password } = credentials.employeeByEmail;
+  for (let i = 0; i < 4; i++) expect((await login(identifier)).status()).toBe(401);
+  expect((await login(identifier, password)).status()).toBe(200);
+  expect((await login(identifier)).status()).toBe(401);
+  expect((await login(identifier, password)).status()).toBe(200);
+  for (let i = 0; i < 25; i++) expect((await login(`missing-user-${i}`)).status()).toBe(401);
+  const blocked = await login(credentials.employee2.identifier, credentials.employee2.password);
+  expect(blocked.status()).toBe(429);
+  expect(Number(blocked.headers()["retry-after"])).toBeGreaterThan(0);
+});

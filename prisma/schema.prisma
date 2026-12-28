@@ -139,6 +139,14 @@ model User {
   revokedPurchaseOrderShares    PurchaseOrderShare[]        @relation("RevokedPurchaseOrderShares")
 }
 
+model LoginFailure {
+  key       String   @id
+  failures  Int
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
 model PurchaseRequest {
   id                      String                      @id @default(cuid())
   prNumber                String                      @unique
