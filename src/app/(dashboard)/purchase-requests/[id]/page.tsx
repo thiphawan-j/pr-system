@@ -149,6 +149,7 @@ export default async function PurchaseRequestDetailPage({
     (request.requester.id === session.id || session.role === "ADMIN");
   const canApprove =
     request.status === "PENDING_APPROVAL" &&
+    request.requester.id !== session.id &&
     canApprovePurchaseRequest(session, request.currentApprover?.id ?? null);
   const canProgress =
     request.status === "APPROVED" &&

@@ -1915,8 +1915,9 @@ const translatedMessages: Record<string, string> = {
   "ระบบจัดเก็บไฟล์แนบยังไม่พร้อม กรุณาแจ้งผู้ดูแลระบบ":
     "Attachment storage is not ready. Please contact the administrator.",
   "ไม่พบเอกสาร PR ที่ต้องการ": "PR document not found",
-  "ไม่พบผู้อนุมัติสำหรับแผนกนี้":
-    "No approver was found for this department",
+  "ไม่พบผู้อนุมัติสำหรับแผนกนี้ กรุณาติดต่อผู้ดูแลระบบ":
+    "No approver is available for this department. Contact your administrator.",
+  "คุณไม่สามารถพิจารณา PR ของตนเองได้": "You cannot review your own PR.",
   "ไม่พบผู้รับผิดชอบฝ่ายจัดซื้อ":
     "No responsible Purchasing user was found",
   "ไม่สามารถปิดการใช้งานบัญชีของตัวเองได้":

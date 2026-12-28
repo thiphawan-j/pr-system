@@ -222,7 +222,7 @@ export async function findActiveUserById(userId: string) {
   return toSessionUser(user);
 }
 
-export async function findApproverForDepartment(department: string) {
+export async function findApproverForDepartment(department: string, excludeUserId: string) {
   const db = getDb();
 
   const approver =
@@ -230,6 +230,7 @@ export async function findApproverForDepartment(department: string) {
       where: {
         role: Role.APPROVER,
         isActive: true,
+        id: { not: excludeUserId },
         department,
       },
       orderBy: { createdAt: "asc" },
@@ -238,6 +239,7 @@ export async function findApproverForDepartment(department: string) {
       where: {
         role: Role.APPROVER,
         isActive: true,
+        id: { not: excludeUserId },
         department: managementDepartment,
       },
       orderBy: { createdAt: "asc" },
@@ -246,6 +248,7 @@ export async function findApproverForDepartment(department: string) {
       where: {
         role: Role.ADMIN,
         isActive: true,
+        id: { not: excludeUserId },
       },
       orderBy: { createdAt: "asc" },
     }));
