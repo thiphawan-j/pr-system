@@ -745,6 +745,9 @@ export const dictionaries = {
         "เพิ่มบัญชี login สำหรับพนักงาน ผู้อนุมัติ ฝ่ายจัดซื้อ หรือผู้ดูแลระบบ",
       createUserTitle: "เพิ่มผู้ใช้งานใหม่",
       addUser: "เพิ่มผู้ใช้",
+      addUserInHr: "เพิ่มผู้ใช้ในระบบ HR",
+      createdInHr: "เพิ่มผู้ใช้ได้ที่ระบบ HR",
+      managedByHr: "จัดการในระบบ HR",
       createUserDescription:
         "บัญชีที่สร้างจากหน้านี้สามารถเข้าสู่ระบบด้วยอีเมล username หรือเบอร์โทรได้ทันที",
       employeeCode: "รหัสพนักงาน",
@@ -801,6 +804,9 @@ export const dictionaries = {
       toggleStatusError: "เปลี่ยนสถานะผู้ใช้งานไม่สำเร็จ",
     },
     profile: {
+      passwordInHrTitle: "เปลี่ยนรหัสผ่าน",
+      passwordInHrDescription: "รหัสผ่านของบัญชีนี้ใช้ร่วมกันทุกระบบ เปลี่ยนได้ที่ระบบ HR",
+      passwordInHrLink: "ไปเปลี่ยนรหัสผ่านที่ระบบ HR",
       title: "โปรไฟล์ผู้ใช้งาน",
       description:
         "ตรวจสอบข้อมูลบัญชีของคุณและเปลี่ยนรหัสผ่านได้ด้วยตัวเองอย่างปลอดภัย",
@@ -1623,6 +1629,9 @@ export const dictionaries = {
         "Create login accounts for employees, approvers, purchasing, or administrators.",
       createUserTitle: "Add New User",
       addUser: "Add user",
+      addUserInHr: "Add user in HR",
+      createdInHr: "Users are added in the HR system",
+      managedByHr: "Managed in HR",
       createUserDescription:
         "Accounts created here can sign in immediately with email, username, or phone.",
       employeeCode: "Employee code",
@@ -1679,6 +1688,9 @@ export const dictionaries = {
       toggleStatusError: "Unable to change user status",
     },
     profile: {
+      passwordInHrTitle: "Change password",
+      passwordInHrDescription: "This account shares one password across systems. Change it in HR.",
+      passwordInHrLink: "Change password in HR",
       title: "User Profile",
       description:
         "Review your account details and change your password securely on your own.",
@@ -1879,6 +1891,10 @@ const translatedMessages: Record<string, string> = {
   "กรุณาเลือกบทบาทผู้ใช้งาน": "Please select a user role",
   "รหัสพนักงานนี้ถูกใช้งานแล้ว": "This employee code is already in use",
   "username นี้ถูกใช้งานแล้ว": "This username is already in use",
+  "การสร้างผู้ใช้งานย้ายไปที่ระบบ HR แล้ว":
+    "User accounts are now created in the HR system",
+  "บัญชีนี้จัดการจากระบบ HR กรุณาแก้ไขที่ระบบ HR":
+    "This account is managed by HR. Please make changes in the HR system",
   "เบอร์โทรนี้ถูกใช้งานแล้ว": "This phone number is already in use",
   "อีเมลนี้ถูกใช้งานแล้ว": "This email is already in use",
   "กรุณาระบุชื่อสินค้า": "Please enter an item name",

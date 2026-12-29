@@ -1,12 +1,14 @@
 import { redirect } from "next/navigation";
-import { ShieldCheck, Users } from "lucide-react";
+import { ExternalLink, ShieldCheck, Users } from "lucide-react";
 
 import { UserCreateForm } from "@/components/admin/user-create-form";
 import { UserManagementList } from "@/components/admin/user-management-list";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { adminUserListPageSize } from "@/lib/constants";
 import { interpolate } from "@/lib/i18n";
 import { requireSession } from "@/server/auth/session";
+import { getHrUsersUrl, isUserCreationInHr } from "@/server/hr/hr-managed";
 import { getCurrentDictionary } from "@/server/i18n";
 import { listUsersPage } from "@/server/users/user.service";
 
@@ -29,6 +31,9 @@ export default async function AdminUsersPage() {
     page: 1,
     limit: adminUserListPageSize,
   });
+
+  const createdInHr = isUserCreationInHr();
+  const hrUsersUrl = getHrUsersUrl();
 
   return (
     <div className="space-y-6">
@@ -74,7 +79,18 @@ export default async function AdminUsersPage() {
               </CardDescription>
             </div>
           </div>
-          <UserCreateForm />
+          {!createdInHr ? (
+            <UserCreateForm />
+          ) : hrUsersUrl ? (
+            <Button asChild className="w-full sm:w-auto">
+              <a href={hrUsersUrl}>
+                <ExternalLink />
+                {dictionary.admin.addUserInHr}
+              </a>
+            </Button>
+          ) : (
+            <p className="text-sm text-muted-foreground">{dictionary.admin.createdInHr}</p>
+          )}
         </CardHeader>
         <CardContent>
           {initialPage.totalCount ? (

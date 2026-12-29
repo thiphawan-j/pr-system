@@ -101,6 +101,7 @@ export type SessionUser = {
 
 export type AdminUserItem = SessionUser & {
   isActive: boolean;
+  managedByHr: boolean;
 };
 
 export type AdminUserListPage = {
