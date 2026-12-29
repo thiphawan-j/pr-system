@@ -34,6 +34,20 @@ test("five failed logins lock only the normalized identifier and client IP", asy
   expect((await login(credentials.employee.identifier, credentials.employee.password, testIp())).status()).toBe(200);
 });
 
+test("username, email and phone spellings of one account share a counter", async ({ request }) => {
+  test.setTimeout(90_000);
+  const ip = testIp();
+  const login = (identifier: string, password = "WrongPassw0rd!") => request.post("/api/auth/login", {
+    headers: { "X-Forwarded-For": ip }, data: { identifier, password },
+  });
+  const spellings = ["somchai", "employee@demo.local", "0811111111", "081-111-1111", "081 111 1111"];
+  for (const identifier of spellings) expect((await login(identifier)).status()).toBe(401);
+  for (const identifier of [...spellings, "08-11111111"]) {
+    expect((await login(identifier, credentials.employee.password)).status()).toBe(429);
+  }
+  expect((await login(credentials.employee2.identifier, credentials.employee2.password)).status()).toBe(200);
+});
+
 test("parallel requests count exactly five failures and block the rest", async ({ request }) => {
   test.setTimeout(90_000);
   const ip = testIp();

@@ -3,7 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { getDb } from "@/server/db";
 import { isAppError } from "@/server/shared/errors";
-import { authenticateUser } from "@/server/users/user.service";
+import { authenticateUser, findUserByLoginIdentifier } from "@/server/users/user.service";
 
 function positiveSetting(value: string | undefined, fallback: number) {
   const parsed = Number(value);
@@ -17,7 +17,6 @@ function failureKey(...parts: string[]) {
 export async function authenticateWithRateLimit(credentials: { identifier: string; password: string }, ip: string) {
   const identifier = credentials.identifier.trim().toLowerCase();
   const ipKey = failureKey(ip);
-  const pairKey = failureKey(ip, identifier);
   const pairLimit = positiveSetting(process.env.LOGIN_RATE_LIMIT_IDENTIFIER_IP, 5);
   const ipLimit = positiveSetting(process.env.LOGIN_RATE_LIMIT_IP, 30);
   const windowSeconds = positiveSetting(process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS, 900);
@@ -26,6 +25,10 @@ export async function authenticateWithRateLimit(credentials: { identifier: strin
     // Serialize the check, password verification and write per IP, including
     // the first attempt when there is no counter row to lock yet.
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${ipKey}, 0))`;
+    // Count per account, so its username, email and every spelling of its phone
+    // number share one counter. Unknown accounts fall back to the typed text.
+    const user = await findUserByLoginIdentifier(credentials.identifier, tx);
+    const pairKey = user ? failureKey(ip, "user", user.id) : failureKey(ip, "identifier", identifier);
     const now = new Date();
     const counters = await tx.loginFailure.findMany({
       where: { key: { in: [ipKey, pairKey] }, expiresAt: { gt: now } },
@@ -40,7 +43,7 @@ export async function authenticateWithRateLimit(credentials: { identifier: strin
     if (retryAfter > 0) return { retryAfter };
 
     try {
-      const authenticated = await authenticateUser(credentials.identifier, credentials.password, tx);
+      const authenticated = await authenticateUser(user, credentials.password);
       if (counters.some((counter) => counter.key === pairKey)) {
         await tx.loginFailure.deleteMany({ where: { key: pairKey } });
       }

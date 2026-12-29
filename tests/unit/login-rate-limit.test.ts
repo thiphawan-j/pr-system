@@ -35,11 +35,13 @@ test("only 401s count, success resets the pair, and expired counters are discard
   process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS = "60";
   type Counter = { key: string; failures: number; expiresAt: Date };
   const rows = new Map<string, Counter>();
-  let reads = 0;
   const user = { id: "u1", isActive: true, sessionVersion: 0, passwordHash: await hashPassword("ValidPass1!") };
   const tx = {
     $queryRaw: async () => [],
-    user: { findFirst: async () => { reads++; return user; } },
+    user: { findFirst: async ({ where }: { where: { OR: Record<string, string>[] } }) => {
+      const values = where.OR.flatMap((condition) => Object.values(condition));
+      return values.some((value) => ["alice", "alice@example.test", "0812345678"].includes(value)) ? user : null;
+    } },
     loginFailure: {
       findMany: async ({ where }: { where: { key: { in: string[] }; expiresAt: { gt: Date } } }) =>
         [...rows.values()].filter((row) => where.key.in.includes(row.key) && row.expiresAt > where.expiresAt.gt),
@@ -73,10 +75,10 @@ test("only 401s count, success resets the pair, and expired counters are discard
   await fails("alice");
   const blocked = await login("Alice", "ValidPass1!");
   assert.ok("retryAfter" in blocked && blocked.retryAfter === 60);
-  assert.equal(reads, 5);
+  assert.ok("retryAfter" in await login("081-234 5678", "ValidPass1!"));
+  assert.ok("retryAfter" in await login("alice@example.test", "ValidPass1!"));
   await fails("Bob");
   assert.ok("retryAfter" in await login("Charlie"));
-  assert.equal(reads, 6);
 
   for (const row of rows.values()) row.expiresAt = new Date(0);
   await fails("Charlie");

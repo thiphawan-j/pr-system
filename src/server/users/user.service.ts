@@ -160,7 +160,7 @@ async function assertActiveAdminWillRemain(input: {
   }
 }
 
-export async function authenticateUser(identifier: string, password: string, db: Prisma.TransactionClient = getDb()) {
+export async function findUserByLoginIdentifier(identifier: string, db: Prisma.TransactionClient = getDb()) {
   const normalizedIdentifier = identifier.trim();
   const normalizedPhone = normalizePhone(normalizedIdentifier);
   const where: Prisma.UserWhereInput[] = [
@@ -172,12 +172,17 @@ export async function authenticateUser(identifier: string, password: string, db:
     where.push({ phone: normalizedPhone });
   }
 
-  const matchedUser = await db.user.findFirst({
+  return db.user.findFirst({
     where: {
       OR: where,
     },
   });
+}
 
+export async function authenticateUser(
+  matchedUser: Awaited<ReturnType<typeof findUserByLoginIdentifier>>,
+  password: string,
+) {
   if (!matchedUser) {
     throw new AppError("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง", 401);
   }
