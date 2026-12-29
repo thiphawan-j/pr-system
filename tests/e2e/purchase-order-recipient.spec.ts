@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import type { AdminUserItem, PurchaseOrderDetail, PurchaseOrderSummary, PurchaseRequestDetail } from "../../src/lib/types";
 import { authenticate, expectStatus, getRequest } from "./receipt-support";
@@ -53,13 +53,6 @@ function changePayload(order: PurchaseOrderDetail, deliveryRecipientId: string) 
   };
 }
 
-async function reveal(page: Page, field: Locator) {
-  if (!await field.isVisible()) {
-    await page.locator("details").filter({ has: field }).last().locator("summary").first().click();
-  }
-  await expect(field).toBeVisible();
-}
-
 async function freshRecipient(page: Page) {
   await authenticate(page, credentials.admin);
   const marker = uniqueValue("r").replaceAll("-", "");
@@ -80,7 +73,7 @@ test("recipient dropdown includes every active non-admin employee, defaults to t
   await authenticate(page, credentials.purchasing);
   await page.goto(`/purchase-requests/${source.id}/purchase-orders/new`);
   const select = page.locator("#po-delivery-recipient-0");
-  await reveal(page, select);
+  await expect(select).toBeVisible();
   await expect(select).toHaveValue(source.requester.id);
   const optionIds = await select.locator("option").evaluateAll((options: HTMLOptionElement[]) => options.map((option) => option.value).filter(Boolean));
   expect(optionIds.sort()).toEqual(directory.filter((user) => user.isActive && user.role !== "ADMIN").map((user) => user.id).sort());
@@ -102,7 +95,7 @@ test("recipient dropdown includes every active non-admin employee, defaults to t
   await expect(page.locator(".purchase-order-document")).toContainText(another.name);
   await page.goto(`/purchase-orders/${order.id}/edit`);
   const editSelect = page.locator("#po-edit-delivery-recipient");
-  await reveal(page, editSelect);
+  await expect(editSelect).toBeVisible();
   await expect(editSelect).toHaveValue(another.id);
 });
 
@@ -155,7 +148,7 @@ test("recipient edits await approval, appear in Timeline and retain the issued n
   const original = await issue(page, source);
   await page.goto(`/purchase-orders/${original.id}/edit`);
   const select = page.locator("#po-edit-delivery-recipient");
-  await reveal(page, select);
+  await expect(select).toBeVisible();
   await expect(select).toHaveValue(source.requester.id);
   await select.selectOption(recipient.id);
   await page.locator("#po-edit-reason").fill("Assign a different employee to receive the supplier delivery");
@@ -191,7 +184,7 @@ test("recipient edits await approval, appear in Timeline and retain the issued n
   await expect(page.locator(".purchase-order-document")).toContainText(recipient.name);
   await page.goto(`/purchase-orders/${original.id}/edit`);
   const saved = page.locator("#po-edit-delivery-recipient");
-  await reveal(page, saved);
+  await expect(saved).toBeVisible();
   await expect(saved).toHaveValue(recipient.id);
   await expect(saved.locator(`option[value="${recipient.id}"]`)).toHaveText(new RegExp(recipient.name));
 });
