@@ -190,14 +190,14 @@ export async function authenticateUser(
     throw new AppError("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง", 401);
   }
 
-  if (!matchedUser.isActive) {
-    throw new AppError("บัญชีผู้ใช้งานนี้ถูกปิดการใช้งาน", 403);
-  }
-
   const isPasswordValid = await verifyPassword(password, matchedUser.passwordHash);
 
   if (!isPasswordValid) {
     throw new AppError("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง", 401);
+  }
+
+  if (!matchedUser.isActive) {
+    throw new AppError("บัญชีผู้ใช้งานนี้ถูกปิดการใช้งาน", 403);
   }
 
   return { user: toSessionUser(matchedUser), sessionVersion: matchedUser.sessionVersion };

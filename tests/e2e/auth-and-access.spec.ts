@@ -11,9 +11,12 @@ import {
 test("guest is redirected and invalid credentials are rejected", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.locator("#identifier")).toHaveValue("employee@demo.local");
+  const identifier = page.locator("#identifier");
+  await expect(identifier).toBeEnabled();
+  const showsDemoAccounts = await page.getByText(/^(บัญชีตัวอย่าง|Demo accounts)$/).isVisible();
+  await expect(identifier).toHaveValue(showsDemoAccounts ? "employee@demo.local" : "");
 
-  await page.locator("#identifier").fill("unknown-user");
+  await identifier.fill("unknown-user");
   await page.locator("#password").fill("WrongPassw0rd!");
   const loginResponse = page.waitForResponse(
     (response) => response.url().endsWith("/api/auth/login"),

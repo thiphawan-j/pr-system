@@ -4,6 +4,14 @@ import type { PurchaseOrderDetail, PurchaseOrderSummary } from "../../src/lib/ty
 import { authenticate, expectStatus, getRequest } from "./receipt-support";
 import { createRequestViaApi, credentials, uniqueValue } from "./support";
 
+async function scrollToTop(page: Page) {
+  // A pending smooth focus scroll can move the page again after scrollTo.
+  await expect.poll(() => page.evaluate(() => {
+    window.scrollTo(0, 0);
+    return new Promise<number>((resolve) => requestAnimationFrame(() => resolve(window.scrollY)));
+  })).toBe(0);
+}
+
 async function createEditableOrder(page: Page) {
   await authenticate(page);
   const request = await createRequestViaApi(page, { submit: true, itemName: "Monitor with adjustable display stand", description: "Keep this specification when changing quantity or price" });
@@ -65,12 +73,10 @@ test("PO edit rows validate empty prices, focus additions and fit desktop and mo
   await page.locator("#po-edit-tax-mode").selectOption("EXCLUSIVE");
   await page.locator("#po-edit-item-tax-mode-1").selectOption("INCLUSIVE");
   await expect(page.locator("#po-edit-total")).toContainText("10.71");
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await scrollToTop(page);
   await page.screenshot({ path: testInfo.outputPath("purchase-order-edit-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await scrollToTop(page);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("purchase-order-edit-mobile.png"), fullPage: true });
   await page.locator("#po-edit-remove-1").click();
