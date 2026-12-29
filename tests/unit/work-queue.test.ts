@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { PrismaClient } from "@prisma/client";
 import type { Role, SessionUser } from "../../src/lib/types";
 import { managementDepartment } from "../../src/lib/constants";
-import { workQueueFilters, workQueuePage } from "../../src/server/purchase-requests/work-queue";
+import { pendingDashboardFilter, workQueueFilters, workQueuePage } from "../../src/server/purchase-requests/work-queue";
 
 const user = (role: Role, department = "Operations"): SessionUser => ({
   id: "viewer", name: "Viewer", email: "viewer@example.test", username: "viewer",
@@ -20,9 +20,13 @@ test("personal drafts and returned requests stay owned by the viewer for every r
 
 test("ordinary approval queue is assignment-scoped, while management and admin retain existing review rights", () => {
   const approval = (u: SessionUser) => workQueueFilters(u).find(group => group.key === "approval");
-  assert.deepEqual(approval(user("APPROVER"))?.where, { status: "PENDING_APPROVAL", currentApproverId: "viewer" });
-  assert.deepEqual(approval(user("APPROVER", managementDepartment))?.where, { status: "PENDING_APPROVAL" });
-  assert.deepEqual(approval(user("ADMIN"))?.where, { status: "PENDING_APPROVAL" });
+  const pending = { status: "PENDING_APPROVAL", requesterId: { not: "viewer" } };
+  assert.deepEqual(approval(user("APPROVER"))?.where, { ...pending, currentApproverId: "viewer" });
+  assert.deepEqual(approval(user("APPROVER", managementDepartment))?.where, pending);
+  assert.deepEqual(approval(user("ADMIN"))?.where, pending);
+  assert.deepEqual(pendingDashboardFilter(user("ADMIN")), pending);
+  assert.deepEqual(pendingDashboardFilter(user("APPROVER", managementDepartment)), pending);
+  assert.deepEqual(pendingDashboardFilter(user("EMPLOYEE")), { status: "PENDING_APPROVAL" });
   assert.equal(approval(user("EMPLOYEE")), undefined);
   assert.equal(approval(user("PURCHASING")), undefined);
 });

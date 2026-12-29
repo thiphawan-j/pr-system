@@ -160,8 +160,7 @@ async function assertActiveAdminWillRemain(input: {
   }
 }
 
-export async function authenticateUser(identifier: string, password: string) {
-  const db = getDb();
+export async function findUserByLoginIdentifier(identifier: string, db: Prisma.TransactionClient = getDb()) {
   const normalizedIdentifier = identifier.trim();
   const normalizedPhone = normalizePhone(normalizedIdentifier);
   const where: Prisma.UserWhereInput[] = [
@@ -173,12 +172,17 @@ export async function authenticateUser(identifier: string, password: string) {
     where.push({ phone: normalizedPhone });
   }
 
-  const matchedUser = await db.user.findFirst({
+  return db.user.findFirst({
     where: {
       OR: where,
     },
   });
+}
 
+export async function authenticateUser(
+  matchedUser: Awaited<ReturnType<typeof findUserByLoginIdentifier>>,
+  password: string,
+) {
   if (!matchedUser) {
     throw new AppError("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง", 401);
   }
@@ -193,7 +197,7 @@ export async function authenticateUser(identifier: string, password: string) {
     throw new AppError("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง", 401);
   }
 
-  return toSessionUser(matchedUser);
+  return { user: toSessionUser(matchedUser), sessionVersion: matchedUser.sessionVersion };
 }
 
 export async function findUserById(userId: string) {
@@ -209,20 +213,20 @@ export async function findUserById(userId: string) {
   return toSessionUser(user);
 }
 
-export async function findActiveUserById(userId: string) {
+export async function findActiveUserById(userId: string, sessionVersion: number) {
   const db = getDb();
   const user = await db.user.findUnique({
     where: { id: userId },
   });
 
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || user.sessionVersion !== sessionVersion) {
     return null;
   }
 
   return toSessionUser(user);
 }
 
-export async function findApproverForDepartment(department: string) {
+export async function findApproverForDepartment(department: string, excludeUserId: string) {
   const db = getDb();
 
   const approver =
@@ -230,6 +234,7 @@ export async function findApproverForDepartment(department: string) {
       where: {
         role: Role.APPROVER,
         isActive: true,
+        id: { not: excludeUserId },
         department,
       },
       orderBy: { createdAt: "asc" },
@@ -238,6 +243,7 @@ export async function findApproverForDepartment(department: string) {
       where: {
         role: Role.APPROVER,
         isActive: true,
+        id: { not: excludeUserId },
         department: managementDepartment,
       },
       orderBy: { createdAt: "asc" },
@@ -246,6 +252,7 @@ export async function findApproverForDepartment(department: string) {
       where: {
         role: Role.ADMIN,
         isActive: true,
+        id: { not: excludeUserId },
       },
       orderBy: { createdAt: "asc" },
     }));
@@ -413,7 +420,7 @@ export async function resetUserPasswordByAdmin(
 
   await db.user.update({
     where: { id: existingUser.id },
-    data: { passwordHash },
+    data: { passwordHash, sessionVersion: { increment: 1 } },
   });
 }
 
@@ -445,7 +452,7 @@ export async function setUserActiveStatus(
 
   const updatedUser = await db.user.update({
     where: { id: existingUser.id },
-    data: { isActive },
+    data: { isActive, sessionVersion: isActive ? undefined : { increment: 1 } },
   });
 
   return toAdminUserItem(updatedUser);
@@ -484,8 +491,11 @@ export async function changeOwnPassword(
 
   const passwordHash = await hashPassword(input.newPassword);
 
-  await db.user.update({
-    where: { id: user.id },
-    data: { passwordHash },
+  // A concurrent reset or deactivation must not be overwritten by an older request.
+  const [updated] = await db.user.updateManyAndReturn({
+    where: { id: user.id, isActive: true, sessionVersion: user.sessionVersion },
+    data: { passwordHash, sessionVersion: { increment: 1 } },
   });
+  if (!updated) throw new AppError("กรุณาเข้าสู่ระบบก่อนใช้งาน", 401);
+  return { user: toSessionUser(updated), sessionVersion: updated.sessionVersion };
 }

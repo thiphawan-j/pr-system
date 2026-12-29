@@ -79,6 +79,9 @@ jobs:
       - name: Receipt quantity regression tests
         run: node --import tsx --test tests/unit/receipt-quantity.test.ts
 
+      - name: Login limit and session revocation regression tests
+        run: node --conditions=react-server --import tsx --test tests/unit/login-rate-limit.test.ts tests/unit/session-version.test.ts
+
       - name: Build
         run: npm run build
 

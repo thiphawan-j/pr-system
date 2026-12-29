@@ -2,6 +2,13 @@ import type { Prisma } from "@prisma/client";
 import type { SessionUser } from "@/lib/types";
 import { isApprover, isManagementApprover, isPurchasing } from "@/server/auth/authorization";
 
+export function pendingDashboardFilter(user: SessionUser): Prisma.PurchaseRequestWhereInput {
+  return {
+    status: "PENDING_APPROVAL",
+    ...(isApprover(user) ? { requesterId: { not: user.id } } : {}),
+  };
+}
+
 // These filters only narrow the existing visibility predicate. They grant no
 // mutation permissions; every action still goes through the existing detail/API.
 export function workQueueFilters(user: SessionUser) {
@@ -10,7 +17,7 @@ export function workQueueFilters(user: SessionUser) {
     { key: "returned", where: { requesterId: user.id, status: { in: ["NEED_REVISION", "NEED_CLARIFICATION"] } } },
   ];
   if (isApprover(user)) groups.push({ key: "approval", where: {
-    status: "PENDING_APPROVAL",
+    ...pendingDashboardFilter(user),
     ...(user.role === "ADMIN" || isManagementApprover(user) ? {} : { currentApproverId: user.id }),
   } });
   if (isPurchasing(user)) groups.push({ key: "purchasing", where: { status: "APPROVED" } });

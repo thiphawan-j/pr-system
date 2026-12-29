@@ -1,5 +1,5 @@
 import { resolveConfirmedProductLinks } from "@/server/products/product.service";
-import { workQueueFilters, workQueuePage, WORK_QUEUE_PAGE_SIZE, type WorkQueueSearchParams } from "./work-queue";
+import { pendingDashboardFilter, workQueueFilters, workQueuePage, WORK_QUEUE_PAGE_SIZE, type WorkQueueSearchParams } from "./work-queue";
 import { assertLegacyProcurementWriter, poOwnsProcurement } from "@/server/purchase-orders/procurement-ownership";
 import "server-only";
 
@@ -456,9 +456,7 @@ function buildFilterWhere(
   if (filters.preset) {
     switch (filters.preset) {
       case "pending":
-        andConditions.push({
-          status: PurchaseRequestStatus.PENDING_APPROVAL,
-        });
+        andConditions.push(pendingDashboardFilter(session));
         break;
       case "approved":
         andConditions.push({
@@ -1209,8 +1207,8 @@ export async function createPurchaseRequest(
 
   let currentApprover = null;
   if (input.submit) {
-    currentApprover = await findApproverForDepartment(input.department);
-    invariant(currentApprover, "ไม่พบผู้อนุมัติสำหรับแผนกนี้", 400);
+    currentApprover = await findApproverForDepartment(input.department, session.id);
+    invariant(currentApprover, "ไม่พบผู้อนุมัติสำหรับแผนกนี้ กรุณาติดต่อผู้ดูแลระบบ", 400);
   }
 
   const request = await db.$transaction(async (transaction) => {
@@ -1321,8 +1319,8 @@ export async function updatePurchaseRequest(
   // Any edit replaces the requested lines. Previous approval must never
   // authorize the new scope, even when Purchasing requested the revision.
   if (input.submit) {
-    nextApproverId = (await findApproverForDepartment(input.department))?.id ?? null;
-    invariant(nextApproverId, "ไม่พบผู้อนุมัติสำหรับแผนกนี้", 400);
+    nextApproverId = (await findApproverForDepartment(input.department, existing.requesterId))?.id ?? null;
+    invariant(nextApproverId, "ไม่พบผู้อนุมัติสำหรับแผนกนี้ กรุณาติดต่อผู้ดูแลระบบ", 400);
   }
 
   const nextStatus = input.submit
@@ -1884,8 +1882,8 @@ export async function submitPurchaseRequest(id: string, session: SessionUser) {
     400,
   );
 
-  const approver = await findApproverForDepartment(request.department);
-  invariant(approver, "ไม่พบผู้อนุมัติสำหรับแผนกนี้", 400);
+  const approver = await findApproverForDepartment(request.department, request.requesterId);
+  invariant(approver, "ไม่พบผู้อนุมัติสำหรับแผนกนี้ กรุณาติดต่อผู้ดูแลระบบ", 400);
 
   await db.$transaction(async (transaction) => {
     const updated = await transaction.purchaseRequest.updateMany({
@@ -1938,6 +1936,7 @@ export async function reviewPurchaseRequest(
     throw new AppError("ไม่พบเอกสาร PR ที่ต้องการ", 404);
   }
 
+  invariant(request.requesterId !== session.id, "คุณไม่สามารถพิจารณา PR ของตนเองได้", 403);
   invariant(isApprover(session), "เฉพาะผู้อนุมัติเท่านั้นที่ดำเนินการได้", 403);
   invariant(
     request.status === PurchaseRequestStatus.PENDING_APPROVAL,
@@ -2557,7 +2556,7 @@ export async function getDashboardSummary(session: SessionUser) {
       db.purchaseRequest.count({
         where: {
           ...visibleWhere,
-          status: PurchaseRequestStatus.PENDING_APPROVAL,
+          ...pendingDashboardFilter(session),
         },
       }),
       db.purchaseRequest.count({

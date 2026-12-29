@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { getSessionCookieConfig, signSession } from "@/server/auth/session";
 import { toErrorResponse } from "@/server/shared/errors";
 import { loginSchema } from "@/server/purchase-requests/purchase-request.schemas";
-import { authenticateUser } from "@/server/users/user.service";
+import { getLoginClientIp } from "@/server/auth/login-client-ip";
+import { authenticateWithRateLimit } from "@/server/auth/login-rate-limit";
 
 export async function POST(request: Request) {
   // Native HTML submissions must never reach JSON parsing/error logging.
@@ -18,13 +19,18 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const credentials = loginSchema.parse(body);
-    const sessionUser = await authenticateUser(
-      credentials.identifier,
-      credentials.password,
-    );
+    const result = await authenticateWithRateLimit(credentials, getLoginClientIp(request.headers));
+    if ("retryAfter" in result) {
+      const minutes = Math.ceil(result.retryAfter / 60);
+      return NextResponse.json(
+        { error: `พยายามเข้าสู่ระบบหลายครั้งเกินไป กรุณารอ ${minutes} นาทีแล้วลองใหม่` },
+        { status: 429, headers: { "Retry-After": String(result.retryAfter), "Cache-Control": "no-store" } },
+      );
+    }
 
-    const token = await signSession(sessionUser);
-    const response = NextResponse.json({ user: sessionUser });
+    const { user, sessionVersion } = result;
+    const token = await signSession(user, sessionVersion);
+    const response = NextResponse.json({ user });
 
     response.cookies.set({
       ...getSessionCookieConfig(),

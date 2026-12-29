@@ -115,6 +115,7 @@ model User {
   phone                         String?                     @unique
   email                         String                      @unique
   passwordHash                  String
+  sessionVersion                Int                         @default(0)
   isActive                      Boolean                     @default(true)
   department                    String
   role                          Role
@@ -136,6 +137,14 @@ model User {
   reviewedPurchaseOrderChanges  PurchaseOrderChange[]       @relation("ReviewedPurchaseOrderChanges")
   createdPurchaseOrderShares    PurchaseOrderShare[]        @relation("CreatedPurchaseOrderShares")
   revokedPurchaseOrderShares    PurchaseOrderShare[]        @relation("RevokedPurchaseOrderShares")
+}
+
+model LoginFailure {
+  key       String   @id
+  failures  Int
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
 }
 
 model PurchaseRequest {

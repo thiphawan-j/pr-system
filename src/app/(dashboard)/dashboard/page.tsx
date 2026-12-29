@@ -31,7 +31,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     listPurchaseRequests(
       session,
       {
-        status: "PENDING_APPROVAL",
+        preset: "pending",
         sort: "pr_desc",
       },
       pendingPreviewLimit,
