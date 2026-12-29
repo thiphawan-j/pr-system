@@ -711,6 +711,14 @@ export function UserManagementList({
   }, [hasMore, isLoadingMore, loadError, nextPage, users.length]);
 
   function renderActionButtons(user: AdminUserItem, compact = false) {
+    if (user.managedByHr) {
+      return (
+        <p className={`text-sm text-muted-foreground ${compact ? "" : "text-right"}`}>
+          {dictionary.admin.managedByHr}
+        </p>
+      );
+    }
+
     return (
       <div className={`flex flex-wrap gap-2 ${compact ? "" : "justify-end"}`}>
         <Button

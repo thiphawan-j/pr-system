@@ -11,8 +11,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { getDepartmentLabelFromDictionary } from "@/lib/i18n";
 import { requireSession } from "@/server/auth/session";
+import { getHrPasswordUrl } from "@/server/hr/hr-managed";
 import { getCurrentDictionary } from "@/server/i18n";
-import { findUserById } from "@/server/users/user.service";
+import { findUserById, isUserManagedByHr } from "@/server/users/user.service";
 
 export async function generateMetadata() {
   const dictionary = await getCurrentDictionary();
@@ -24,7 +25,12 @@ export default async function ProfilePage() {
     requireSession(),
     getCurrentDictionary(),
   ]);
-  const user = (await findUserById(session.id)) ?? session;
+  const [storedUser, managedByHr] = await Promise.all([
+    findUserById(session.id),
+    isUserManagedByHr(session.id),
+  ]);
+  const user = storedUser ?? session;
+  const hrPasswordUrl = getHrPasswordUrl();
 
   return (
     <div className="space-y-6">
@@ -91,7 +97,23 @@ export default async function ProfilePage() {
         </CardContent>
       </Card>
 
-      <ChangePasswordForm />
+      {managedByHr ? (
+        <Card className="border-border/70">
+          <CardHeader>
+            <CardTitle>{dictionary.profile.passwordInHrTitle}</CardTitle>
+            <CardDescription>{dictionary.profile.passwordInHrDescription}</CardDescription>
+          </CardHeader>
+          {hrPasswordUrl ? (
+            <CardContent>
+              <a className="font-medium text-primary underline" href={hrPasswordUrl}>
+                {dictionary.profile.passwordInHrLink}
+              </a>
+            </CardContent>
+          ) : null}
+        </Card>
+      ) : (
+        <ChangePasswordForm />
+      )}
     </div>
   );
 }

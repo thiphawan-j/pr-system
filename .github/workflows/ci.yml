@@ -80,7 +80,7 @@ jobs:
         run: node --import tsx --test tests/unit/receipt-quantity.test.ts
 
       - name: Login limit and session revocation regression tests
-        run: node --conditions=react-server --import tsx --test tests/unit/login-rate-limit.test.ts tests/unit/session-version.test.ts
+        run: node --conditions=react-server --import tsx --test tests/unit/login-rate-limit.test.ts tests/unit/session-version.test.ts tests/unit/hr-user-sync.test.ts
 
       - name: Build
         run: npm run build

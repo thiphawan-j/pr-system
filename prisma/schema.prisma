@@ -116,6 +116,8 @@ model User {
   email                         String                      @unique
   passwordHash                  String
   sessionVersion                Int                         @default(0)
+  // Set when HR owns this account; HR is then the only place that edits it.
+  hrUserId                      String?                     @unique
   isActive                      Boolean                     @default(true)
   department                    String
   role                          Role

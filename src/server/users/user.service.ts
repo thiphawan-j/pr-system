@@ -6,6 +6,7 @@ import { managementDepartment } from "@/lib/constants";
 import type { AdminUserItem, SessionUser } from "@/lib/types";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { getDb } from "@/server/db";
+import { assertLocalUserCreationAllowed, assertNotManagedByHr } from "@/server/hr/hr-managed";
 import { AppError } from "@/server/shared/errors";
 import {
   type AdminResetPasswordInput,
@@ -51,10 +52,12 @@ function toAdminUserItem(user: {
   role: Role;
   title: string | null;
   isActive: boolean;
+  hrUserId: string | null;
 }) {
   return {
     ...toSessionUser(user),
     isActive: user.isActive,
+    managedByHr: user.hrUserId !== null,
   } satisfies AdminUserItem;
 }
 
@@ -213,6 +216,15 @@ export async function findUserById(userId: string) {
   return toSessionUser(user);
 }
 
+export async function isUserManagedByHr(userId: string) {
+  const user = await getDb().user.findUnique({
+    where: { id: userId },
+    select: { hrUserId: true },
+  });
+
+  return Boolean(user?.hrUserId);
+}
+
 export async function findActiveUserById(userId: string, sessionVersion: number) {
   const db = getDb();
   const user = await db.user.findUnique({
@@ -315,6 +327,7 @@ export async function listUsersPage(input: { page: number; limit: number }) {
 }
 
 export async function createUser(input: CreateUserInput) {
+  assertLocalUserCreationAllowed();
   const employeeCode = input.employeeCode.trim();
   const username = input.username;
   const phone = input.phone;
@@ -355,6 +368,7 @@ export async function updateUser(userId: string, input: UpdateUserInput) {
   if (!existingUser) {
     throw new AppError("ไม่พบบัญชีผู้ใช้งาน", 404);
   }
+  assertNotManagedByHr(existingUser);
 
   const employeeCode = input.employeeCode.trim();
   const username = input.username;
@@ -406,6 +420,7 @@ export async function resetUserPasswordByAdmin(
   if (!existingUser) {
     throw new AppError("ไม่พบบัญชีผู้ใช้งาน", 404);
   }
+  assertNotManagedByHr(existingUser);
 
   const isSamePassword = await verifyPassword(
     input.newPassword,
@@ -437,6 +452,7 @@ export async function setUserActiveStatus(
   if (!existingUser) {
     throw new AppError("ไม่พบบัญชีผู้ใช้งาน", 404);
   }
+  assertNotManagedByHr(existingUser);
 
   if (existingUser.id === actingAdminId && !isActive) {
     throw new AppError("ไม่สามารถปิดการใช้งานบัญชีของตัวเองได้", 400);
@@ -470,6 +486,7 @@ export async function changeOwnPassword(
   if (!user) {
     throw new AppError("ไม่พบบัญชีผู้ใช้งาน", 404);
   }
+  assertNotManagedByHr(user);
 
   const isCurrentPasswordValid = await verifyPassword(
     input.currentPassword,
