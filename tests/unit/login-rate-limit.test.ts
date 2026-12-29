@@ -65,10 +65,14 @@ test("only 401s count, success resets the pair, and expired counters are discard
   const fails = (identifier: string) => assert.rejects(login(identifier), (error) => error instanceof AppError && error.statusCode === 401);
 
   user.isActive = false;
-  await assert.rejects(login("Alice"), (error) => error instanceof AppError && error.statusCode === 403);
-  assert.equal(rows.size, 0);
+  await assert.rejects(login("Alice"), (error) =>
+    error instanceof AppError && error.statusCode === 401 && error.message === "ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง");
+  assert.equal(rows.size, 2);
+  await assert.rejects(login("Alice", "ValidPass1!"), (error) =>
+    error instanceof AppError && error.statusCode === 403 && error.message === "บัญชีผู้ใช้งานนี้ถูกปิดการใช้งาน");
+  assert.equal(rows.size, 2);
+  assert.ok([...rows.values()].every((row) => row.failures === 1));
   user.isActive = true;
-  await fails("Alice");
   await login("alice", "ValidPass1!");
   assert.equal(rows.size, 1);
   await fails(" ALICE ");

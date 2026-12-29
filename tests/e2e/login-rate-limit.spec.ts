@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { authenticate, expectStatus } from "./receipt-support";
 import { credentials } from "./support";
 
 // Failure counters survive seed resets and retries. Give each test its own
@@ -75,4 +76,34 @@ test("successful login clears only the pair and the IP limit still applies", asy
   const blocked = await login(credentials.employee2.identifier, credentials.employee2.password);
   expect(blocked.status()).toBe(429);
   expect(Number(blocked.headers()["retry-after"])).toBeGreaterThan(0);
+});
+
+test("a disabled account is disclosed only after a correct password and never receives a session", async ({ page, request }) => {
+  await authenticate(page, credentials.admin);
+  const suffix = String(Date.now()).slice(-8);
+  const identifier = `inactive${suffix}`;
+  const password = "InitialPassw0rd!";
+  const created = await page.request.post("/api/admin/users", { data: {
+    employeeCode: identifier, username: identifier, email: `${identifier}@example.test`,
+    name: "Disabled login test", phone: `08${suffix}`, department: "Operations", role: "EMPLOYEE", password,
+  } });
+  await expectStatus(created, 201);
+  const { user } = await created.json();
+  await expectStatus(await page.request.post(`/api/admin/users/${user.id}/activation`, {
+    data: { isActive: false },
+  }), 200);
+
+  const ip = testIp();
+  const login = (password: string) => request.post("/api/auth/login", {
+    headers: { "X-Forwarded-For": ip }, data: { identifier, password },
+  });
+  const wrong = await login("WrongPassw0rd!");
+  expect(wrong.status()).toBe(401);
+  expect((await wrong.json()).error).toBe("ข้อมูลเข้าสู่ระบบหรือรหัสผ่านไม่ถูกต้อง");
+  expect(wrong.headers()["set-cookie"]).toBeUndefined();
+
+  const correct = await login(password);
+  expect(correct.status()).toBe(403);
+  expect((await correct.json()).error).toBe("บัญชีผู้ใช้งานนี้ถูกปิดการใช้งาน");
+  expect(correct.headers()["set-cookie"]).toBeUndefined();
 });
